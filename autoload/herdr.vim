@@ -1,9 +1,12 @@
 vim9script
 
+import autoload 'herdr/compose.vim' as Composer
+
 var board: number = -1
 var timer: number = -1
 var busy: bool = false
 var composing: bool = false
+var pendingDispatch: bool = false
 var shells: bool = false
 var rows: dict<dict<any>> = {}
 var machines: list<any> = []
@@ -142,6 +145,8 @@ enddef
 
 def Loaded(code: number, out: string, err: string): void
     busy = false
+    var dispatch: bool = pendingDispatch
+    pendingDispatch = false
     if Failed(code, out, err)
         return
     endif
@@ -155,6 +160,9 @@ def Loaded(code: number, out: string, err: string): void
             notice = ''
         endif
         Draw()
+        if dispatch && bufnr() == board
+            Dispatch()
+        endif
     catch
         echomsg 'Herdr: ' .. v:exception .. ' at ' .. v:throwpoint
     endtry
@@ -189,53 +197,6 @@ def Output(target: string, code: number, out: string, err: string): void
     normal! G
 enddef
 
-def Compose(row: dict<any>): void
-    var target: string = get(row, 'machine', '')
-    if empty(row)
-        var choices: list<string> = mapnew(machines, (i, m) => printf('%d. %s (%s)', i + 1, m.name ?? 'Local', m.state))
-        var idx: number = inputlist(['Dispatch to:'] + choices) - 1
-        if idx < 0 || idx >= len(machines)
-            return
-        endif
-        target = machines[idx].name
-    endif
-    var label: string = target ?? 'Local'
-    var kind: number = confirm('Start agent on ' .. label, "&Codex\nC&laude\n&Back", 3)
-    if kind != 1 && kind != 2
-        return
-    endif
-    var app: string = kind == 1 ? 'codex' : 'claude'
-    var defaultPath: string = empty(target) ? getcwd() : get(row, 'cwd', '')
-    var path: string = input('Directory on ' .. label .. ': ', defaultPath)
-    if empty(trim(path))
-        return
-    endif
-    var prompt: string = input('Task for ' .. app .. ': ')
-    if empty(trim(prompt)) || confirm(printf("Start %s on %s?\n%s\n%s", app, label, path, prompt), "&Start\n&Cancel", 2) != 1
-        return
-    endif
-    var args: list<string> = ['run', '--json', '--bg', '--no-parent', '--cwd', path]
-    if !empty(target)
-        extend(args, ['--on', target])
-    endif
-    Run(args + ['--', app] + (prompt =~ '^-' ? ['--'] : []) + [prompt], Result)
-enddef
-
-export def Dispatch(): void
-    if empty(machines)
-        Open()
-        Message('Select a machine or agent and press d once loaded.')
-        return
-    endif
-    composing = true
-    try
-        Compose(Selected())
-    finally
-        composing = false
-        Draw()
-    endtry
-enddef
-
 def Send(row: dict<any>, prompt: string, code: number, out: string, err: string): void
     if Failed(code, out, err)
         return
@@ -250,6 +211,55 @@ def Send(row: dict<any>, prompt: string, code: number, out: string, err: string)
     endif
     var guard: list<string> = status.state == 'idle' ? ['--if', 'idle'] : []
     Run(['send', '--json'] + guard + ['--', row.address, prompt], Result)
+enddef
+
+def Closed(row: dict<any>, submit: bool, form: dict<any>): void
+    composing = false
+    Draw()
+    if !submit
+        return
+    endif
+    var prompt: string = form.task
+    if form.follow
+        Run(['get', '--json', row.address], (c, o, e) => Send(row, prompt, c, o, e))
+        return
+    endif
+    var target: string = form.machines[form.index].name
+    var args: list<string> = ['run', '--json', '--bg', '--no-parent', '--cwd', form.path]
+    if !empty(target)
+        extend(args, ['--on', target])
+    endif
+    Run(args + ['--', form.app] + (prompt =~ '^-' ? ['--'] : []) + [prompt], Result)
+enddef
+
+def Compose(row: dict<any>, follow: bool): void
+    if composing
+        return
+    endif
+    composing = true
+    try
+        var dirs: dict<list<string>> = {'': [getcwd()]}
+        for t in terminals
+            var name: string = Host(t.address)
+            var path: string = get(t, 'cwd', '')
+            if !empty(path) && index(get(dirs, name, []), path) < 0
+                dirs[name] = get(dirs, name, []) + [path]
+            endif
+        endfor
+        Composer.Open(machines, hosts, dirs, row, follow, Run, (submit, form) => Closed(row, submit, form))
+    catch
+        composing = false
+        Message(v:exception .. ' at ' .. v:throwpoint)
+    endtry
+enddef
+
+export def Dispatch(): void
+    if empty(machines)
+        pendingDispatch = true
+        Open()
+        return
+    endif
+    Compose(Selected(), false)
 enddef
 
 def Action(op: string): void
@@ -277,20 +287,12 @@ def Action(op: string): void
             Message('Select an idle or done agent. Use a to attach for other states.')
             return
         endif
-        composing = true
-        try
-            var prompt: string = input('Prompt ' .. id .. ' (' .. row.agent .. '): ')
-            if !empty(trim(prompt))
-                Run(['get', '--json', id], (c, o, e) => Send(row, prompt, c, o, e))
-            endif
-        finally
-            composing = false
-            Draw()
-        endtry
+        Compose(row, true)
     endif
 enddef
 
 def Stop(): void
+    pendingDispatch = false
     if timer >= 0
         timer_stop(timer)
     endif
