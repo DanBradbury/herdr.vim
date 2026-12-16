@@ -323,12 +323,12 @@ export def Open(): void
     highlight default link HerdActive Special
     highlight default link HerdWarning WarningMsg
     highlight default link HerdKey Comment
-    nnoremap <buffer> d <Cmd>call <SID>Dispatch()<CR>
-    nnoremap <buffer> p <Cmd>call <SID>Action('prompt')<CR>
-    nnoremap <buffer> a <Cmd>call <SID>Action('attach')<CR>
-    nnoremap <buffer> i <Cmd>call <SID>Action('interrupt')<CR>
-    nnoremap <buffer> s <Cmd>call <SID>Action('shells')<CR>
-    nnoremap <buffer> <CR> <Cmd>call <SID>Action('output')<CR>
+    nnoremap <buffer> d <ScriptCmd>Dispatch()<CR>
+    nnoremap <buffer> p <ScriptCmd>Action('prompt')<CR>
+    nnoremap <buffer> a <ScriptCmd>Action('attach')<CR>
+    nnoremap <buffer> i <ScriptCmd>Action('interrupt')<CR>
+    nnoremap <buffer> s <ScriptCmd>Action('shells')<CR>
+    nnoremap <buffer> <CR> <ScriptCmd>Action('output')<CR>
     nnoremap <buffer> r <Cmd>HerdrRefresh<CR>
     nnoremap <buffer> q <Cmd>bwipeout<CR>
     autocmd BufWipeout <buffer> ++once Stop()
