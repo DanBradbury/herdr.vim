@@ -5,10 +5,15 @@ import autoload 'herdr/projects.vim' as Projects
 # One composer at a time. The dashboard keeps polling paused until Closed.
 const MACHINE = 0
 const SPACE = 1
-const AGENT = 2
+const SESSION = 2
 const DIRECTORY = 3
 const TASK = 4
 const SUBMIT = 5
+const SESSIONS = ['codex', 'claude', 'terminal']
+
+def IsShell(f: dict<any>): bool
+    return !f.follow && f.app == 'terminal'
+enddef
 
 # Glyph sets, chosen with g:herdr_glyphs. The default sticks to characters
 # that ship in common Windows and terminal fonts. 'nerd' needs a Nerd Font,
@@ -23,11 +28,11 @@ const GLYPHS: dict<dict<any>> = {
 }
 
 def Glyph(name: string): any
-    var set: string = get(g:, 'herdr_glyphs', 'unicode')
-    if &encoding != 'utf-8' || !has_key(GLYPHS, set)
-        set = &encoding != 'utf-8' ? 'ascii' : 'unicode'
+    var glyphSet: string = get(g:, 'herdr_glyphs', 'unicode')
+    if &encoding != 'utf-8' || !has_key(GLYPHS, glyphSet)
+        glyphSet = &encoding != 'utf-8' ? 'ascii' : 'unicode'
     endif
-    return GLYPHS[set][name]
+    return GLYPHS[glyphSet][name]
 enddef
 
 def ContainsTerminal(space: dict<any>, address: string): bool
@@ -106,7 +111,7 @@ def Focus(f: dict<any>, field: number): void
         f.query = ''
         f.choice = 0
     endif
-    f.field = field
+    f.field = field == TASK && IsShell(f) ? SUBMIT : field
     f.pos = strchars(field == DIRECTORY ? f.query : f.task)
 enddef
 
@@ -119,8 +124,8 @@ def Change(f: dict<any>, step: number): void
         SelectSpace(f, 0)
     elseif f.field == SPACE
         SelectSpace(f, step)
-    elseif f.field == AGENT
-        f.app = f.app == 'codex' ? 'claude' : 'codex'
+    elseif f.field == SESSION
+        f.app = SESSIONS[(index(SESSIONS, f.app) + step + len(SESSIONS)) % len(SESSIONS)]
     endif
 enddef
 
@@ -257,6 +262,7 @@ def Paint(id: number, f: dict<any>): void
     var width: number = f.width
     var lines: list<string> = []
     var active: number = 1
+    var label: string = toupper(f.app[0]) .. strpart(f.app, 1)
     if f.follow
         add(lines, '  ' .. f.app .. '    ' .. f.address)
     else
@@ -268,7 +274,8 @@ def Paint(id: number, f: dict<any>): void
             var counter: string = printf('%d/%d', f.selected[m.name] + 1, len(f.spaces[m.name]))
             add(lines, '  Space       ' .. Glyph('left') .. ' ' .. f.space.name .. ' ' .. Glyph('right') .. '   ' .. counter .. '   Ctrl-G')
         endif
-        add(lines, '  Agent       ' .. Glyph('left') .. ' ' .. (f.app == 'codex' ? 'Codex' : 'Claude') .. ' ' .. Glyph('right'))
+        add(lines, '  Session     ' .. Glyph('left') .. ' ' .. label .. ' ' .. Glyph('right')
+            .. (IsShell(f) ? '' : '   Ctrl-L terminal'))
         var path: string = f.field == DIRECTORY ? f.query : f.path
         var caret: number = f.field == DIRECTORY ? f.pos : strchars(path)
         var offset: number = max([0, caret - width + 17])
@@ -282,12 +289,16 @@ def Paint(id: number, f: dict<any>): void
     endif
     if !f.follow && f.field != DIRECTORY
         add(lines, '  Worktree    ' .. (f.isolate ? '[x] New branch  herdr/' .. f.token : '[ ] Create new worktree') .. '   Ctrl-T')
+        add(lines, '  Attach      ' .. (f.attach ? '[x]' : '[ ]') .. ' Open in Vim   Ctrl-O')
     else
         add(lines, '')
     endif
     var height: number = max([1, min([7, &lines - 15])])
     if f.field == DIRECTORY
         Search(id, f, lines, height)
+    elseif IsShell(f)
+        add(lines, '')
+        add(lines, '  Start the default shell.')
     else
         add(lines, '  ' .. (f.follow ? 'Message' : 'Task'))
         if f.field == TASK
@@ -299,7 +310,8 @@ def Paint(id: number, f: dict<any>): void
         extend(lines, repeat([''], height - len(body)))
     endif
     add(lines, '')
-    add(lines, '  [ ' .. (f.follow ? 'Send message' : 'Start ' .. (f.app == 'codex' ? 'Codex' : 'Claude') .. ' on ' .. (m.name ?? 'Local')) .. ' ]')
+    var action: string = f.follow ? 'Send message' : 'Start ' .. label .. ' on ' .. (m.name ?? 'Local')
+    add(lines, '  [ ' .. action .. (f.attach ? ' and attach' : '') .. ' ]')
     f.submitLine = len(lines)
     if f.field == DIRECTORY
         lines[-1] = '  Type a project name or absolute path'
@@ -343,13 +355,15 @@ def Handle(id: number, key: string, f: dict<any>): bool
             endif
         elseif !f.follow && f.field != DIRECTORY && line == DIRECTORY + 2
             f.isolate = !f.isolate
+        elseif !f.follow && f.field != DIRECTORY && line == DIRECTORY + 3
+            f.attach = !f.attach
         elseif f.field == DIRECTORY
             var index: number = f.top + line - f.firstMatch
             if line >= f.firstMatch && line < f.submitLine - 1 && index < len(f.matches)
                 f.choice = index
                 Pick(f)
             endif
-        elseif line >= f.taskLine && line < f.submitLine
+        elseif !IsShell(f) && line >= f.taskLine && line < f.submitLine
             Focus(f, TASK)
         elseif line == f.submitLine
             Focus(f, SUBMIT)
@@ -362,7 +376,7 @@ def Handle(id: number, key: string, f: dict<any>): bool
             popup_close(id, 0)
             return true
         elseif key == "\<S-Tab>"
-            Focus(f, AGENT)
+            Focus(f, SESSION)
         elseif key == "\<CR>" || key == "\<C-S>" || key == "\<Tab>"
             if key == "\<Tab>" && empty(f.query)
                 Focus(f, TASK)
@@ -373,7 +387,7 @@ def Handle(id: number, key: string, f: dict<any>): bool
             f.choice += 1
         elseif key == "\<Up>" || key == "\<C-P>"
             if f.choice == 0 && key == "\<Up>" && empty(f.query)
-                Focus(f, AGENT)
+                Focus(f, SESSION)
             else
                 f.choice -= 1
             endif
@@ -386,6 +400,11 @@ def Handle(id: number, key: string, f: dict<any>): bool
         endif
     elseif key == "\<C-T>" && !f.follow
         f.isolate = !f.isolate
+    elseif key == "\<C-O>" && !f.follow
+        f.attach = !f.attach
+    elseif key == "\<C-L>" && !f.follow
+        f.app = 'terminal'
+        Focus(f, SUBMIT)
     elseif key == "\<C-G>" && !f.follow
         Focus(f, f.field == SPACE ? TASK : SPACE)
     elseif key == "\<C-F>" && !f.follow
@@ -402,7 +421,7 @@ def Handle(id: number, key: string, f: dict<any>): bool
         elseif !f.follow && empty(trim(f.path))
             Focus(f, DIRECTORY)
             f.error = 'Enter a directory on the selected machine.'
-        elseif empty(trim(f.task))
+        elseif !IsShell(f) && empty(trim(f.task))
             Focus(f, TASK)
             f.error = 'Enter a message before submitting.'
         else
@@ -412,7 +431,8 @@ def Handle(id: number, key: string, f: dict<any>): bool
     elseif key == "\<Tab>" || key == "\<Down>" || (key == "\<CR>" && f.field < DIRECTORY)
         Focus(f, f.field == SUBMIT ? first : f.field + 1)
     elseif key == "\<S-Tab>" || key == "\<Up>"
-        Focus(f, f.field == first ? SUBMIT : f.field - 1)
+        var prev: number = f.field == first ? SUBMIT : f.field - 1
+        Focus(f, prev == TASK && IsShell(f) ? DIRECTORY : prev)
     elseif f.field < DIRECTORY
         if index(["\<Left>", 'h'], key) >= 0
             Change(f, -1)
@@ -444,7 +464,7 @@ export def Open(machines: list<any>, hosts: dict<string>, dirs: dict<list<string
         machines: machines, dirs: dirs, hosts: hosts, index: idx, path: path, paths: {'': getcwd()},
         app: follow ? row.agent : 'codex', address: get(row, 'address', ''),
         spaces: {}, selected: {}, space: {action: '', name: 'Loading...'},
-        follow: follow, task: '', width: width, error: '',
+        follow: follow, attach: false, task: '', width: width, error: '',
     }
     Focus(f, follow ? TASK : empty(row) ? MACHINE : empty(path) ? DIRECTORY : TASK)
     var id: number = popup_create('', {
