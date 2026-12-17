@@ -234,9 +234,14 @@ enddef
 
 def Attach(address: string): void
     try
-        if term_start(Hc() + ['attach', address], {term_finish: 'close'}) <= 0
+        # Vim owns only the attach client. Herdr Core keeps the session running.
+        if term_start(Hc() + ['attach', address], {term_finish: 'close', term_kill: 'term'}) <= 0
             Message('Error: could not attach to ' .. address)
+            return
         endif
+        # A single :quit or :close checks 'bufhidden' before consulting term_kill.
+        setlocal bufhidden=hide
+        autocmd BufHidden <buffer> ++once job_stop(term_getjob(str2nr(expand('<abuf>'))))
     catch
         Message('Error: could not attach to ' .. address .. '  ' .. v:exception)
     endtry

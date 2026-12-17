@@ -206,6 +206,36 @@ let starts = filter(map(readfile($HERDR_LOG), 'json_decode(v:val)'), 'v:val[0] =
 call assert_equal(prefix + [getcwd()], starts[-1])
 call assert_equal(['attach', 't4'], Attachments()[-1])
 call assert_match('Press s to show shells', getline('$'))
+
+" Keep the client until its last window closes.
+let $MOCK_HOLD_ATTACH = 'yes'
+call search('codex', 'c')
+normal a
+let client = term_getjob(bufnr())
+call assert_equal('run', job_status(client))
+split
+quit
+call assert_equal('run', job_status(client))
+close
+call WaitForJobs()
+call assert_equal('dead', job_status(client))
+call assert_equal('herdr', &filetype)
+
+" Quit with a dashboard attachment and a shell opened on launch.
+let previous = len(Attachments())
+normal a
+wincmd p
+call cursor(2, 1)
+call feedkeys("d\<C-L>\<C-O>\<CR>", 'xt')
+let start = reltime()
+while len(Attachments()) < previous + 2 && reltimefloat(reltime(start)) < 10
+    sleep 75m
+endwhile
+call assert_equal(2, len(term_list()))
+for buf in term_list()
+    call assert_equal('run', job_status(term_getjob(buf)))
+endfor
+call assert_equal([['attach', 'mac/t1'], ['attach', 't4']], sort(Attachments()[previous:]))
 call delete($HERDR_LOG)
 if !empty(v:errors)
     for err in v:errors
@@ -213,4 +243,9 @@ if !empty(v:errors)
     endfor
     cquit
 endif
-qa!
+try
+    qa
+catch
+    echomsg v:exception
+    cquit
+endtry
