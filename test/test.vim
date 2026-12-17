@@ -129,6 +129,21 @@ call assert_match('Prompt cancelled', getline('$'))
 call feedkeys("\<CR>", 'xt')
 sleep 600m
 call assert_equal('hello from mac', getline(1))
+let g:herdr_glyphs = 'ascii'
+HerdrDispatch
+let form = getbufline(winbufnr(popup_list()[0]), 1, '$')
+call assert_match('Machine     < \w\+ >', form[0])
+call assert_equal('-', popup_getoptions(popup_list()[0]).borderchars[0])
+call assert_equal([], filter(copy(form), 'v:val =~ "[^\\x00-\\x7f]"'))
+call feedkeys("\<Esc>", 'xt')
+let g:herdr_glyphs = 'nerd'
+HerdrDispatch
+call assert_match("Machine     \uf104 \\w\\+ \uf105", getbufline(winbufnr(popup_list()[0]), 1)[0])
+call feedkeys("\<Esc>", 'xt')
+unlet g:herdr_glyphs
+HerdrDispatch
+call assert_equal('┌', popup_getoptions(popup_list()[0]).borderchars[4])
+call feedkeys("\<Esc>", 'xt')
 normal q
 call delete($HERDR_LOG)
 if !empty(v:errors)

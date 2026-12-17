@@ -79,6 +79,10 @@ g:herdr_project_roots = {
 }
 ```
 
+### Glyphs
+
+The popup uses box-drawing characters found in common fonts. Set `g:herdr_glyphs` to change them: `'unicode'` (default), `'nerd'` for rounded corners and Nerd Font chevrons, or `'ascii'` for terminals and fonts with no Unicode support. Vim falls back to ASCII when `&encoding` is not UTF-8. `'nerd'` needs a [Nerd Font](https://www.nerdfonts.com) in your terminal or `guifont`.
+
 Paste defaults to the clipboard when available and the unnamed register otherwise. Set `g:herdr_paste_register` to use another Vim register.
 
 In a Vim9 vimrc, set `g:herdr_refresh_interval = 10000` for ten seconds or 0 for manual refresh. Set `g:herdr_executable` to an absolute hc path if needed. Windows defaults to the Herdr Core installation under LocalAppData, then PATH.
