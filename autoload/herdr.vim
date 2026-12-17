@@ -232,6 +232,16 @@ def Send(row: dict<any>, prompt: string, code: number, out: string, err: string)
     Run(['send', '--json'] + guard + ['--', row.address, prompt], Result)
 enddef
 
+def Attach(address: string): void
+    try
+        if term_start(Hc() + ['attach', address], {term_finish: 'close'}) <= 0
+            Message('Error: could not attach to ' .. address)
+        endif
+    catch
+        Message('Error: could not attach to ' .. address .. '  ' .. v:exception)
+    endtry
+enddef
+
 def Launch(form: dict<any>, target: string, path: string): void
     var cmd: list<string>
     var space: dict<any> = form.space
@@ -240,9 +250,15 @@ def Launch(form: dict<any>, target: string, path: string): void
         if !empty(target)
             extend(cmd, ['--on', target])
         endif
-        extend(cmd, ['--', form.app] + (form.task =~ '^-' ? ['--'] : []) + [form.task])
+        if form.app != 'terminal'
+            extend(cmd, ['--', form.app] + (form.task =~ '^-' ? ['--'] : []) + [form.task])
+        endif
     else
-        var options: dict<any> = {folder: path, argv: [form.app], task: form.task, focus: false}
+        var options: dict<any> = {folder: path, focus: false}
+        if form.app != 'terminal'
+            options.argv = [form.app]
+            options.task = form.task
+        endif
         if space.action == 'tab.new'
             options.space = space.id
         else
@@ -255,11 +271,25 @@ def Launch(form: dict<any>, target: string, path: string): void
         if code != 0
             var kept: string = form.isolate ? ' Worktree kept at ' .. info : ''
             Message('Error: launch failed.' .. kept .. '  ' .. (err ?? out ?? 'exit ' .. code))
-        else
-            var data: dict<any> = json_decode(out)
-            Message('Started ' .. get(data, 'terminal', get(data, 'address', '')) .. '  ' .. space.name .. '  ' .. info)
-            Refresh()
+            return
         endif
+        var address: any
+        try
+            var data: dict<any> = json_decode(out)
+            address = get(data, 'terminal', get(data, 'address', ''))
+        catch
+            address = ''
+        endtry
+        if type(address) != v:t_string || empty(trim(address))
+            Message('Error: launch returned no terminal address. Check the dashboard.  ' .. info)
+        else
+            var hint: string = form.app == 'terminal' && !shells ? '  Press s to show shells.' : ''
+            Message('Started ' .. address .. '  ' .. space.name .. '  ' .. info .. hint)
+            if form.attach
+                Attach(address)
+            endif
+        endif
+        Refresh()
     })
 enddef
 
@@ -355,7 +385,7 @@ def Action(op: string): void
     if op == 'output'
         Run(['read', '--lines', '120', id], (c, o, e) => Output(id, c, o, e))
     elseif op == 'attach'
-        term_start(Hc() + ['attach', id], {term_finish: 'close'})
+        Attach(id)
     elseif op == 'interrupt'
         if confirm('Interrupt ' .. id .. ' (' .. row.agent .. ')?', "&Yes\n&No", 2) == 1
             Run(['interrupt', '--json', id], Result)

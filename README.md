@@ -29,28 +29,36 @@ Configure machines in Herdr. The dashboard uses the same core as hc.
 
 ### Dispatch
 
-Press `d` on a terminal, type your task, then press **Enter** to start the agent. Local tasks default to the current Vim window’s `:pwd`. Remote terminals supply their own directory. Press `p` to write a follow-up in the same multiline editor.
+Press `d` on a machine or terminal. Choose **Codex**, **Claude** or **Terminal** in the Session field. Local sessions default to the current Vim window’s `:pwd`. Remote terminals supply their own directory.
+
+- **Start an agent** by typing a task and pressing **Enter**. Press `p` on an idle or done agent to send a follow-up.
+- **Start a shell** with **Ctrl-L** then **Enter**. Terminal uses the selected machine’s default shell in the chosen directory. It skips the task field and ignores any draft.
+- **Attach on launch** by pressing **Ctrl-O** or clicking **Open in Vim** before submitting. This opens the new agent or shell in a Vim terminal split. Press **Ctrl-\\** to detach and leave the session running. Attach starts off for each dispatch.
+
+For example, press `d`, **Ctrl-L**, **Ctrl-O**, **Enter** to start a shell and attach immediately. To reattach later, press `s` if shells are hidden, select the shell and press `a`.
 
 | In the popup | Action |
 | --- | --- |
 | Tab / Shift-Tab or ↓ / ↑ | Move between fields and the submit button. |
-| ← / → | Switch machines, spaces or agents, or move the cursor in text. |
+| ← / → | Switch machines, spaces or session types, or move the cursor in text. |
 | Ctrl-N / Ctrl-P | Move through fuzzy matches in Directory. |
-| Enter | Choose a project or submit a task or follow-up. |
+| Enter | Choose a project, start a session or send a follow-up. |
 | Shift-Enter / Ctrl-J | Insert a newline in a task or follow-up. |
 | Ctrl-V / Shift-Insert | Paste with line breaks, blank lines and indentation intact. |
-| Ctrl-G | Jump between Space and Task. |
+| Ctrl-G | Jump between Space and Task, or the start button for a shell. |
+| Ctrl-L | Select Terminal and focus the start button. |
+| Ctrl-O | Toggle attachment in Vim for this dispatch. |
 | Ctrl-T | Toggle a new Git worktree for this dispatch. |
 | Ctrl-F | Search for a project on the selected machine. |
 | Ctrl-U / Ctrl-W | Delete back to the start of the field or delete the previous word. |
 | Ctrl-S | Submit from outside the finder. |
 | Esc | Leave the finder without changing the directory, or cancel the composer. |
 
-You can also click a field, the machine, space or agent arrows, or the submit button. Check the target and directory before submitting. The popup is the final review step.
+You can also click a field, the machine, space or session arrows, or the submit button. Check the target and directory before submitting. The popup is the final review step.
 
 ### Choosing a desktop space
 
-With Herdr Desktop open, press **Ctrl-G** and use **← / →** to choose a space on the selected machine. Press **Ctrl-G** again to return to your task. Dispatch opens a new tab there without switching the desktop view. The Directory field still controls where the agent runs.
+With Herdr Desktop open, press **Ctrl-G** and use **← / →** to choose a space on the selected machine. Press **Ctrl-G** again to return to your task or the shell’s start button. Dispatch opens a new tab there without switching the desktop view. The Directory field still controls where the session starts.
 
 The composer starts with the selected terminal’s space. If the terminal has no space, it uses the active space on that machine or **New space** if none is active. You can also choose **New space** yourself or select **Background only** to start a terminal outside the desktop.
 
@@ -87,6 +95,6 @@ Paste defaults to the clipboard when available and the unnamed register otherwis
 
 In a Vim9 vimrc, set `g:herdr_refresh_interval = 10000` for ten seconds or 0 for manual refresh. Set `g:herdr_executable` to an absolute hc path if needed. Windows defaults to the Herdr Core installation under LocalAppData, then PATH.
 
-The selected machine must already have the directory, repository and agent CLI. Each dispatch starts a separate terminal. Without the worktree option, concurrent agents in the same directory can edit the same files. A successful start means Herdr created a terminal. Inspect its output for sign-in or trust requests.
+The selected directory must exist on the machine. Agent sessions also need the corresponding CLI, and worktrees need a Git repository. Each dispatch starts a separate terminal. Without the worktree option, concurrent agents in the same directory can edit the same files. A successful start means Herdr created a terminal. Inspect its output for sign-in or trust requests.
 
 Run the mock tests from this directory with Python on PATH and `vim -Nu NONE -i NONE -n -es -V1 -S test/test.vim`.

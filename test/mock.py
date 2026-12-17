@@ -3,8 +3,10 @@ import os
 import sys
 
 args = sys.argv[1:]
-with open(os.environ["HERDR_LOG"], "a", encoding="utf8") as f:
-    print(json.dumps(args), file=f)
+# Dashboard refreshes run concurrently with attach. Only log actions under test.
+if args[0] in ("run", "attach", "send") or args[:2] == ["desktop", "do"] or "worktree" in args:
+    with open(os.environ["HERDR_LOG"], "a", encoding="utf8") as f:
+        print(json.dumps(args), file=f)
 if args[0] == "desktop":
     if args[1] == "ls":
         if os.getenv("MOCK_CLOSED"):
@@ -20,7 +22,8 @@ if args[0] == "desktop":
         options = json.loads(args[3])
         if os.getenv("MOCK_TAB_FAIL"):
             sys.exit("space closed")
-        print(json.dumps(dict(terminal="t3", tab="tb3")))
+        remote = options.get("space", "").startswith("mac/") or options.get("machine") == "mac"
+        print(json.dumps(dict(terminal="mac/t3" if remote else "t3", tab="tb3")))
     sys.exit()
 
 machine = dict(name="mac", host="studio", state="connected")
@@ -45,5 +48,10 @@ elif args[0] in ("machine", "ls"):
     print(json.dumps(dict(machines=[machine], terminals=[agent, shell])))
 elif args[0] == "get":
     print(json.dumps(dict(state="live", status=dict(app="codex", state=os.getenv("MOCK_STATE", "idle")))))
+elif args[0] == "run":
+    address = "mac/t4" if "--on" in args else "t4"
+    print(json.dumps({} if os.getenv("MOCK_NO_ADDRESS") else dict(address=address)))
+elif args[0] == "attach":
+    assert len(args) == 2 and args[1]
 else:
     print(json.dumps(dict(address="mac/t1")))
