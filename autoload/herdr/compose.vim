@@ -10,6 +10,26 @@ const DIRECTORY = 3
 const TASK = 4
 const SUBMIT = 5
 
+# Glyph sets, chosen with g:herdr_glyphs. The default sticks to characters
+# that ship in common Windows and terminal fonts. 'nerd' needs a Nerd Font,
+# and 'ascii' works anywhere.
+const GLYPHS: dict<dict<any>> = {
+    unicode: {border: ['─', '│', '─', '│', '┌', '┐', '┘', '└'], caret: '│', more: '…',
+        left: '‹', right: '›', point: '›', up: '↑', down: '↓', back: '←', forward: '→'},
+    nerd: {border: ['─', '│', '─', '│', '╭', '╮', '╯', '╰'], caret: '▏', more: '…',
+        left: "\uf104", right: "\uf105", point: "\uf105", up: '↑', down: '↓', back: '←', forward: '→'},
+    ascii: {border: ['-', '|', '-', '|', '+', '+', '+', '+'], caret: '|', more: '...',
+        left: '<', right: '>', point: '>', up: '^', down: 'v', back: '<-', forward: '->'},
+}
+
+def Glyph(name: string): any
+    var set: string = get(g:, 'herdr_glyphs', 'unicode')
+    if &encoding != 'utf-8' || !has_key(GLYPHS, set)
+        set = &encoding != 'utf-8' ? 'ascii' : 'unicode'
+    endif
+    return GLYPHS[set][name]
+enddef
+
 def ContainsTerminal(space: dict<any>, address: string): bool
     for tab in space.tabs
         for term in tab.terminals
@@ -130,7 +150,7 @@ def Search(id: number, f: dict<any>, lines: list<string>, height: number): void
     var target: string = m.name
     var known: list<string> = get(f.dirs, target, [])
     if !has_key(f.scans, target)
-        f.scans[target] = 'Searching…'
+        f.scans[target] = 'Searching' .. Glyph('more')
         if m.state != 'connected'
             f.scans[target] = 'Machine unavailable'
         else
@@ -157,7 +177,7 @@ def Search(id: number, f: dict<any>, lines: list<string>, height: number): void
             add(lines, n == 0 ? '    No matches. Try an absolute path.' : '')
         else
             var label: string = matchstr(path, '[^/\\]*$')
-            add(lines, (n == f.choice ? '  › ' : '    ') .. label .. '    ' .. path)
+            add(lines, (n == f.choice ? '  ' .. Glyph('point') .. ' ' : '    ') .. label .. '    ' .. path)
         endif
     endfor
 enddef
@@ -206,7 +226,7 @@ def View(value: string, pos: number, width: number, height: number): list<string
     var line: string = ''
     var cursor: number = 0
     var i: number = 0
-    var marked: string = pos < 0 ? value : strcharpart(value, 0, pos) .. '▏' .. strcharpart(value, pos)
+    var marked: string = pos < 0 ? value : strcharpart(value, 0, pos) .. Glyph('caret') .. strcharpart(value, pos)
     for ch in split(marked, '\zs')
         if ch == "\n" || strdisplaywidth(line .. ch) > width
             add(lines, line)
@@ -224,10 +244,10 @@ def View(value: string, pos: number, width: number, height: number): list<string
     var first: number = max([0, cursor - height + 1])
     var shown: list<string> = lines[first : first + height - 1]
     if first > 0 && height > 1
-        shown[0] = '…' .. strcharpart(shown[0], 1)
+        shown[0] = Glyph('more') ..  strcharpart(shown[0], 1)
     endif
     if len(lines) > first + height
-        shown[-1] ..= '…'
+        shown[-1] ..= Glyph('more')
     endif
     return shown
 enddef
@@ -241,22 +261,22 @@ def Paint(id: number, f: dict<any>): void
         add(lines, '  ' .. f.app .. '    ' .. f.address)
     else
         var host: string = get(f.hosts, m.name, get(m, 'host', ''))
-        add(lines, '  Machine     ‹ ' .. (m.name ?? 'Local') .. ' ›   ' .. m.state .. '   ' .. host)
+        add(lines, '  Machine     ' .. Glyph('left') .. ' ' .. (m.name ?? 'Local') .. ' ' .. Glyph('right') .. '   ' .. m.state .. '   ' .. host)
         if empty(f.spaces)
             add(lines, '  Space       ' .. f.space.name)
         else
             var counter: string = printf('%d/%d', f.selected[m.name] + 1, len(f.spaces[m.name]))
-            add(lines, '  Space       ‹ ' .. f.space.name .. ' ›   ' .. counter .. '   Ctrl-G')
+            add(lines, '  Space       ' .. Glyph('left') .. ' ' .. f.space.name .. ' ' .. Glyph('right') .. '   ' .. counter .. '   Ctrl-G')
         endif
-        add(lines, '  Agent       ‹ ' .. (f.app == 'codex' ? 'Codex' : 'Claude') .. ' ›')
+        add(lines, '  Agent       ' .. Glyph('left') .. ' ' .. (f.app == 'codex' ? 'Codex' : 'Claude') .. ' ' .. Glyph('right'))
         var path: string = f.field == DIRECTORY ? f.query : f.path
         var caret: number = f.field == DIRECTORY ? f.pos : strchars(path)
         var offset: number = max([0, caret - width + 17])
         while offset < caret && strdisplaywidth(strcharpart(path, offset, caret - offset)) > width - 17
             offset += 1
         endwhile
-        path = (offset > 0 ? '…' : '') .. strcharpart(path, offset, caret - offset)
-            .. (f.field == DIRECTORY ? '▏' : '') .. strcharpart(path, caret)
+        path = (offset > 0 ? Glyph('more') : '') .. strcharpart(path, offset, caret - offset)
+            .. (f.field == DIRECTORY ? Glyph('caret') : '') .. strcharpart(path, caret)
         add(lines, '  Directory   ' .. (path ?? 'Enter a path on this machine'))
         active = f.field + 1
     endif
@@ -286,15 +306,15 @@ def Paint(id: number, f: dict<any>): void
     elseif f.field == SUBMIT
         active = len(lines)
     endif
-    var hint: string = f.field == SUBMIT ? 'Enter submit' : '← → change'
+    var hint: string = f.field == SUBMIT ? 'Enter submit' : Glyph('back') .. ' ' .. Glyph('forward') .. ' change'
     var help: string = hint .. '   Tab next   Ctrl-S submit   Esc cancel'
     if f.field == DIRECTORY
-        help = '↑ ↓ select   Enter choose   Shift-Tab back   Esc return'
+        help = Glyph('up') .. ' ' .. Glyph('down') .. ' select   Enter choose   Shift-Tab back   Esc return'
     elseif f.field == TASK
         help = (f.follow ? '' : 'Ctrl-F projects   ') .. 'Shift-Enter newline   Ctrl-V paste   Enter submit'
     endif
     add(lines, '  ' .. (f.error ?? help))
-    lines[active - 1] = '›' .. strpart(lines[active - 1], 1)
+    lines[active - 1] = Glyph('point') .. strpart(lines[active - 1], 1)
     popup_settext(id, lines)
     if f.field == DIRECTORY && !empty(f.matches)
         win_execute(id, ':match PmenuSel /\%' .. (f.firstMatch + f.choice - f.top) .. 'l.*/')
@@ -429,7 +449,7 @@ export def Open(machines: list<any>, hosts: dict<string>, dirs: dict<list<string
     Focus(f, follow ? TASK : empty(row) ? MACHINE : empty(path) ? DIRECTORY : TASK)
     var id: number = popup_create('', {
         title: follow ? '  HERDR   /   Follow up  ' : '  HERDR   /   New dispatch  ',
-        border: [], borderchars: ['─', '│', '─', '│', '╭', '╮', '╯', '╰'],
+        border: [], borderchars: Glyph('border'),
         borderhighlight: ['Directory'], highlight: 'Normal', padding: [1, 1, 1, 1],
         minwidth: width, maxwidth: width, wrap: false, mapping: false,
         filter: (win, key) => Handle(win, key, f),
