@@ -6,6 +6,7 @@
   <a href="https://github.com/DanBradbury/herdr.vim/actions/workflows/tests.yaml" target="_blank"><img src="https://img.shields.io/github/actions/workflow/status/DanBradbury/herdr.vim/tests.yaml?branch=main&event=push&style=flat-square&logo=vim&logoColor=ffffff&label=CI&labelColor=1E40AF&color=347D39" alt="CI status" /></a>
   <a href="https://github.com/DanBradbury/herdr.vim/actions/workflows/lint.yaml" target="_blank"><img src="https://img.shields.io/github/actions/workflow/status/DanBradbury/herdr.vim/lint.yaml?branch=main&event=push&style=flat-square&logo=vim&logoColor=ffffff&label=vinter&labelColor=FAAF3F&color=347D39" alt="vinter lint status" /></a>
   <a href="https://www.vim.org" target="_blank"><img src="https://img.shields.io/badge/Vim-9.1%2B-019733?style=flat-square&logo=vim&logoColor=ffffff" alt="Requires Vim 9.1 or later" /></a>
+  <a href="https://github.com/DanBradbury/herdr.vim/blob/main/LICENSE" target="_blank"><img src="https://img.shields.io/github/license/DanBradbury/herdr.vim?style=flat-square" alt="License" /></a>
 </p>
 
 **herdr.vim** is a Vim 9 dashboard for the Herdr App CLI, tested with hc 0.1.23 on Windows.
