@@ -1,6 +1,7 @@
 vim9script
 
 import autoload 'herdr/compose.vim' as Composer
+import autoload 'herdr/worktrees.vim' as Trees
 
 var board: number = -1
 var timer: number = -1
@@ -14,7 +15,8 @@ var hosts: dict<string> = {}
 var terminals: list<any> = []
 var notice: string = ''
 var synced: string = ''
-var jobs: list<job> = []
+var jobs: dict<job> = {}
+var nextJob: number = 0
 
 def Hc(): list<string>
     var hcPath: string = expand('$LOCALAPPDATA/Programs/herdr-core/hc.exe')
@@ -43,17 +45,19 @@ enddef
 
 # Wait for both process exit and channel close, including buffered output.
 def Job(cmd: list<string>, Callback: func): void
+    nextJob += 1
+    var id: string = string(nextJob)
     var output: list<string> = []
     var errors: list<string> = []
     var closed: bool = false
     var code: number = -1
     var Finish: func = () => {
         if closed && code != -1
+            remove(jobs, id)
             Callback(code, join(output, "\n"), join(errors, ' '))
         endif
     }
-    filter(jobs, (_, j) => job_status(j) == 'run')
-    var task: job = job_start(cmd, {
+    jobs[id] = job_start(cmd, {
         in_io: 'null',
         out_cb: (_, msg) => add(output, msg),
         err_cb: (_, msg) => add(errors, msg),
@@ -66,10 +70,9 @@ def Job(cmd: list<string>, Callback: func): void
             Finish()
         },
     })
-    if job_status(task) == 'fail'
+    if job_status(jobs[id]) == 'fail'
+        remove(jobs, id)
         Callback(1, '', 'Cannot start ' .. cmd[0])
-    else
-        add(jobs, task)
     endif
 enddef
 
@@ -162,7 +165,7 @@ def Names(code: number, out: string, err: string): void
     endif
 enddef
 
-def Loaded(code: number, out: string, err: string): void
+def Loaded(pending: list<string>, code: number, out: string, err: string): void
     busy = false
     var dispatch: bool = pendingDispatch
     pendingDispatch = false
@@ -179,6 +182,7 @@ def Loaded(code: number, out: string, err: string): void
             notice = ''
         endif
         Draw()
+        Trees.Cleanup(pending, machines, terminals, Run, Message)
         if dispatch && bufnr() == board
             Dispatch()
         endif
@@ -192,7 +196,9 @@ export def Refresh(): void
         return
     endif
     busy = true
-    Run(['ls', '--json'], Loaded)
+    # A dispatch that finishes during this poll must wait for the next snapshot.
+    var pending: list<string> = Trees.Pending()
+    Run(['ls', '--json'], (c, o, e) => Loaded(pending, c, o, e))
 enddef
 
 def Result(code: number, out: string, err: string): void
@@ -247,7 +253,7 @@ def Attach(address: string): void
     endtry
 enddef
 
-def Launch(form: dict<any>, target: string, path: string): void
+def Launch(form: dict<any>, target: string, path: string, repo: string = ''): void
     var cmd: list<string>
     var space: dict<any> = form.space
     if space.action == 'background'
@@ -290,6 +296,9 @@ def Launch(form: dict<any>, target: string, path: string): void
         else
             var hint: string = form.app == 'terminal' && !shells ? '  Press s to show shells.' : ''
             Message('Started ' .. address .. '  ' .. space.name .. '  ' .. info .. hint)
+            if form.isolate
+                Trees.Track(form.token, repo, target, address, Message)
+            endif
             if form.attach
                 Attach(address)
             endif
@@ -299,11 +308,7 @@ def Launch(form: dict<any>, target: string, path: string): void
 enddef
 
 def Worktree(form: dict<any>, target: string): void
-    var git: list<string> = ['exec', '--cwd', form.path, '--timeout', '120']
-    if !empty(target)
-        extend(git, ['--on', target])
-    endif
-    extend(git, ['--', 'git'])
+    var git: list<string> = Trees.Git(target, form.path)
     var branch: string = 'herdr/' .. form.token
     Message('Preparing ' .. branch .. ' on ' .. (target ?? 'Local'))
     # Resolve the root, subdirectory and exact commit on the worker, not the Vim host.
@@ -320,7 +325,7 @@ def Worktree(form: dict<any>, target: string): void
         var cwd: string = empty(repo[1]) ? root : root .. '/' .. substitute(repo[1], '/$', '', '')
         Run(git + ['worktree', 'add', '-b', branch, '--', root, repo[2]], (status, output, errors) => {
             if !Failed(status, output, errors)
-                Launch(form, target, cwd)
+                Launch(form, target, cwd, repo[0])
             endif
         })
     })

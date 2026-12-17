@@ -72,7 +72,15 @@ Press **Ctrl-T** or click **Create new worktree** before submitting. Turn it on 
 
 Herdr runs Git on the selected machine. For a checkout named `app`, the plugin creates a sibling folder `app-herdr-<id>` and a branch `herdr/<id>` at the selected checkout’s current commit. Selecting `app/src` starts the agent in the new checkout’s `src` directory. Uncommitted changes and untracked files stay in the original checkout.
 
-The repository needs at least one commit and a writable parent directory. If Git fails, the agent won't launch. Worktrees stay on the worker after the session ends or a launch fails. Use `git worktree list` there to find them. After saving your work and stopping the agent, use `git worktree remove <path>` to remove a clean checkout. The branch remains.
+The repository needs at least one commit and a writable parent directory. If Git fails, the agent won't launch.
+
+### Worktree cleanup
+
+When you end a session, the next successful dashboard refresh removes its clean worktree on the worker. If Vim was closed, open `:Herdr` to catch up. Press `r` if automatic refresh is disabled. Detaching, closing the dashboard or reaching `done` leaves a live session and its checkout intact. Cleanup waits for the machine to reconnect and for other Herdr terminals in that checkout to close.
+
+**The branch stays**, including any commits you haven't merged. Cleanup uses `git worktree remove` without force. If you switch branches or leave changes, untracked files or ignored files, the plugin leaves that checkout for you to review manually. Git errors such as a worktree lock are retried the next time Vim starts and you open the dashboard.
+
+The plugin records successful worktree launches in `~/.vim/herdr/worktrees`. Set `g:herdr_worktree_state_dir` to `''` to disable tracking and cleanup. For older worktrees or failed launches, run `git worktree list` on the worker. After saving your work and stopping the session, use `git worktree remove <path>` to remove a clean checkout.
 
 ### Finding projects
 

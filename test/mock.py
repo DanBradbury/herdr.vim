@@ -35,6 +35,12 @@ if args[0] == "exec" and "git" in args:
     assert args[args.index("--cwd") + 1] == "/Users/me/a repo"
     if "rev-parse" in args:
         print("/Users/me/a repo\n\n" + "a" * 40)
+    elif "status" in args:
+        assert "--ignored" in args
+        root = args[args.index("-C") + 1]
+        print("# branch.head herdr/" + root.split("-herdr-")[-1])
+        if os.getenv("MOCK_DIRTY"):
+            print("! ignored.log")
     elif os.getenv("MOCK_ADD_FAIL"):
         sys.exit("worktree refused")
     else:
@@ -46,7 +52,13 @@ elif args[0] == "exec":
 elif args[0] == "read":
     print("hello from mac")
 elif args[0] in ("machine", "ls"):
-    print(json.dumps(dict(machines=[machine], terminals=[agent, shell])))
+    if os.getenv("MOCK_OFFLINE"):
+        machine["state"] = "unreachable"
+    terminals = [agent, shell]
+    if os.getenv("MOCK_LIVE"):
+        terminals.append(dict(address=os.environ["MOCK_LIVE"], status="done",
+                              agent="codex", cwd=os.getenv("MOCK_CWD", "/tmp")))
+    print(json.dumps(dict(machines=[machine], terminals=terminals)))
 elif args[0] == "get":
     print(json.dumps(dict(state="live", status=dict(app="codex", state=os.getenv("MOCK_STATE", "idle")))))
 elif args[0] == "run":
