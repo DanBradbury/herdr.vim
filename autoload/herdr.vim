@@ -22,8 +22,27 @@ def Hc(): list<string>
     return type(cmd) == v:t_list ? cmd : [cmd]
 enddef
 
-# Wait for both process exit and channel close, including buffered output.
 def Run(args: list<string>, Callback: func): void
+    Job(Hc() + args, Callback)
+enddef
+
+def Desktop(): list<string>
+    var path: string = expand('$LOCALAPPDATA/Programs/herdr-app/herdr-app.exe')
+    var cmd: any = get(g:, 'herdr_app_executable', has('win32') && executable(path) ? path : 'herdr-app')
+    return type(cmd) == v:t_list ? cmd : [cmd]
+enddef
+
+def ListSpaces(Callback: func): void
+    var cmd: list<string> = Desktop()
+    if empty(cmd) || !executable(cmd[0])
+        Callback(1, '', '')
+    else
+        Job(cmd + ['ls'], Callback)
+    endif
+enddef
+
+# Wait for both process exit and channel close, including buffered output.
+def Job(cmd: list<string>, Callback: func): void
     var output: list<string> = []
     var errors: list<string> = []
     var closed: bool = false
@@ -34,7 +53,7 @@ def Run(args: list<string>, Callback: func): void
         endif
     }
     filter(jobs, (_, j) => job_status(j) == 'run')
-    var task: job = job_start(Hc() + args, {
+    var task: job = job_start(cmd, {
         in_io: 'null',
         out_cb: (_, msg) => add(output, msg),
         err_cb: (_, msg) => add(errors, msg),
@@ -48,7 +67,7 @@ def Run(args: list<string>, Callback: func): void
         },
     })
     if job_status(task) == 'fail'
-        Callback(1, '', 'Cannot start ' .. Hc()[0])
+        Callback(1, '', 'Cannot start ' .. cmd[0])
     else
         add(jobs, task)
     endif
@@ -213,6 +232,65 @@ def Send(row: dict<any>, prompt: string, code: number, out: string, err: string)
     Run(['send', '--json'] + guard + ['--', row.address, prompt], Result)
 enddef
 
+def Launch(form: dict<any>, target: string, path: string): void
+    var cmd: list<string>
+    var space: dict<any> = form.space
+    if space.action == 'background'
+        cmd = Hc() + ['run', '--json', '--bg', '--no-parent', '--cwd', path]
+        if !empty(target)
+            extend(cmd, ['--on', target])
+        endif
+        extend(cmd, ['--', form.app] + (form.task =~ '^-' ? ['--'] : []) + [form.task])
+    else
+        var options: dict<any> = {folder: path, argv: [form.app], task: form.task, focus: false}
+        if space.action == 'tab.new'
+            options.space = space.id
+        else
+            options.machine = target
+        endif
+        cmd = Desktop() + ['do', space.action, json_encode(options)]
+    endif
+    Job(cmd, (code, out, err) => {
+        var info: string = form.isolate ? 'herdr/' .. form.token .. '  ' .. path : ''
+        if code != 0
+            var kept: string = form.isolate ? ' Worktree kept at ' .. info : ''
+            Message('Error: launch failed.' .. kept .. '  ' .. (err ?? out ?? 'exit ' .. code))
+        else
+            var data: dict<any> = json_decode(out)
+            Message('Started ' .. get(data, 'terminal', get(data, 'address', '')) .. '  ' .. space.name .. '  ' .. info)
+            Refresh()
+        endif
+    })
+enddef
+
+def Worktree(form: dict<any>, target: string): void
+    var git: list<string> = ['exec', '--cwd', form.path, '--timeout', '120']
+    if !empty(target)
+        extend(git, ['--on', target])
+    endif
+    extend(git, ['--', 'git'])
+    var branch: string = 'herdr/' .. form.token
+    Message('Preparing ' .. branch .. ' on ' .. (target ?? 'Local'))
+    # Resolve the root, subdirectory and exact commit on the worker, not the Vim host.
+    Run(git + ['rev-parse', '--show-toplevel', '--show-prefix', '--verify', 'HEAD'], (code, out, err) => {
+        if Failed(code, out, err)
+            return
+        endif
+        var repo: list<string> = split(out, '\r\?\n', true)
+        if len(repo) != 3 || empty(repo[0]) || repo[2] !~ '^\x\{40,64}$'
+            Message('Error: cannot resolve a committed Git checkout at ' .. form.path)
+            return
+        endif
+        var root: string = repo[0] .. '-herdr-' .. form.token
+        var cwd: string = empty(repo[1]) ? root : root .. '/' .. substitute(repo[1], '/$', '', '')
+        Run(git + ['worktree', 'add', '-b', branch, '--', root, repo[2]], (status, output, errors) => {
+            if !Failed(status, output, errors)
+                Launch(form, target, cwd)
+            endif
+        })
+    })
+enddef
+
 def Closed(row: dict<any>, submit: bool, form: dict<any>): void
     composing = false
     Draw()
@@ -225,11 +303,11 @@ def Closed(row: dict<any>, submit: bool, form: dict<any>): void
         return
     endif
     var target: string = form.machines[form.index].name
-    var args: list<string> = ['run', '--json', '--bg', '--no-parent', '--cwd', form.path]
-    if !empty(target)
-        extend(args, ['--on', target])
+    if form.isolate
+        Worktree(form, target)
+    else
+        Launch(form, target, form.path)
     endif
-    Run(args + ['--', form.app] + (prompt =~ '^-' ? ['--'] : []) + [prompt], Result)
 enddef
 
 def Compose(row: dict<any>, follow: bool): void
@@ -246,7 +324,7 @@ def Compose(row: dict<any>, follow: bool): void
                 dirs[name] = get(dirs, name, []) + [path]
             endif
         endfor
-        Composer.Open(machines, hosts, dirs, row, follow, Run, (submit, form) => Closed(row, submit, form))
+        Composer.Open(machines, hosts, dirs, row, follow, Run, ListSpaces, (submit, form) => Closed(row, submit, form))
     catch
         composing = false
         Message(v:exception .. ' at ' .. v:throwpoint)

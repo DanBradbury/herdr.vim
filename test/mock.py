@@ -5,10 +5,37 @@ import sys
 args = sys.argv[1:]
 with open(os.environ["HERDR_LOG"], "a", encoding="utf8") as f:
     print(json.dumps(args), file=f)
+if args[0] == "desktop":
+    if args[1] == "ls":
+        if os.getenv("MOCK_CLOSED"):
+            sys.exit("no window")
+        print(json.dumps(dict(spaces=[
+            dict(id="local", name="Home", machine=None, active=True, tabs=[]),
+            dict(id="mac/a", name="Remote", machine="mac", active=False,
+                 tabs=[dict(terminals=[dict(terminal="mac/t1")])]),
+            dict(id="mac/b", name="Other", machine="mac", active=False, tabs=[]),
+        ])))
+    else:
+        assert args[1] == "do" and len(args) == 4
+        options = json.loads(args[3])
+        if os.getenv("MOCK_TAB_FAIL"):
+            sys.exit("space closed")
+        print(json.dumps(dict(terminal="t3", tab="tb3")))
+    sys.exit()
+
 machine = dict(name="mac", host="studio", state="connected")
 agent = dict(address="mac/t1", cwd="/Users/me/a repo", agent="codex", status="idle")
 shell = dict(address="t2", cwd="/tmp", agent="zsh")
-if args[0] == "exec":
+if args[0] == "exec" and "git" in args:
+    assert args[args.index("--on") + 1] == "mac"
+    assert args[args.index("--cwd") + 1] == "/Users/me/a repo"
+    if "rev-parse" in args:
+        print("/Users/me/a repo\n\n" + "a" * 40)
+    elif os.getenv("MOCK_ADD_FAIL"):
+        sys.exit("worktree refused")
+    else:
+        print("HEAD is now at aaaaaaa")
+elif args[0] == "exec":
     assert args[1:3] == ["--on", "mac"]
     print("/Users/me/Documents/GitHub/packview.vim")
     print("/Users/me/Documents/GitHub/other")

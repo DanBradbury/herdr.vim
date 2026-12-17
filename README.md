@@ -33,17 +33,35 @@ Press `d` on a terminal, type your task, then press **Enter** to start the agent
 | In the popup | Action |
 | --- | --- |
 | Tab / Shift-Tab or ↓ / ↑ | Move between fields and the submit button. |
-| ← / → | Switch machines or agents, or move the cursor in text. |
+| ← / → | Switch machines, spaces or agents, or move the cursor in text. |
 | Ctrl-N / Ctrl-P | Move through fuzzy matches in Directory. |
 | Enter | Choose a project or submit a task or follow-up. |
 | Shift-Enter / Ctrl-J | Insert a newline in a task or follow-up. |
 | Ctrl-V / Shift-Insert | Paste with line breaks, blank lines and indentation intact. |
+| Ctrl-G | Jump between Space and Task. |
+| Ctrl-T | Toggle a new Git worktree for this dispatch. |
 | Ctrl-F | Search for a project on the selected machine. |
 | Ctrl-U / Ctrl-W | Delete back to the start of the field or delete the previous word. |
 | Ctrl-S | Submit from outside the finder. |
 | Esc | Leave the finder without changing the directory, or cancel the composer. |
 
-You can also click a field, the machine or agent arrows, or the submit button. Check the target and directory before submitting. The popup is the final review step.
+You can also click a field, the machine, space or agent arrows, or the submit button. Check the target and directory before submitting. The popup is the final review step.
+
+### Choosing a desktop space
+
+With Herdr Desktop open, press **Ctrl-G** and use **← / →** to choose a space on the selected machine. Press **Ctrl-G** again to return to your task. Dispatch opens a new tab there without switching the desktop view. The Directory field still controls where the agent runs.
+
+The composer starts with the selected terminal’s space. If the terminal has no space, it uses the active space on that machine or **New space** if none is active. You can also choose **New space** yourself or select **Background only** to start a terminal outside the desktop.
+
+The composer reads spaces from `herdr-app ls` when it opens. If the desktop is unavailable, only background dispatch is available. Set `g:herdr_app_executable` to the path of `herdr-app` if Vim cannot find it, or to `''` to disable desktop integration.
+
+### Working in parallel
+
+Press **Ctrl-T** or click **Create new worktree** before submitting. Turn it on for each agent that needs a separate checkout. The popup shows the new branch name. Leave it off to work directly in the selected directory.
+
+Herdr runs Git on the selected machine. For a checkout named `app`, the plugin creates a sibling folder `app-herdr-<id>` and a branch `herdr/<id>` at the selected checkout’s current commit. Selecting `app/src` starts the agent in the new checkout’s `src` directory. Uncommitted changes and untracked files stay in the original checkout.
+
+The repository needs at least one commit and a writable parent directory. If Git fails, the agent won't launch. Worktrees stay on the worker after the session ends or a launch fails. Use `git worktree list` there to find them. After saving your work and stopping the agent, use `git worktree remove <path>` to remove a clean checkout. The branch remains.
 
 ### Finding projects
 
@@ -64,6 +82,6 @@ Paste defaults to the clipboard when available and the unnamed register otherwis
 
 In a Vim9 vimrc, set `g:herdr_refresh_interval = 10000` for ten seconds or 0 for manual refresh. Set `g:herdr_executable` to an absolute hc path if needed. Windows defaults to the Herdr Core installation under LocalAppData, then PATH.
 
-The selected machine must already have the directory, repository and agent CLI. Dispatch starts a separate background terminal in that directory. It does not copy files or create a worktree. Concurrent agents can edit the same files. For independent changes, choose separate worktrees. A successful start means Herdr created a terminal. Inspect its output for sign-in or trust requests.
+The selected machine must already have the directory, repository and agent CLI. Each dispatch starts a separate terminal. Without the worktree option, concurrent agents in the same directory can edit the same files. A successful start means Herdr created a terminal. Inspect its output for sign-in or trust requests.
 
 Run the mock tests from this directory with Python on PATH and `vim -Nu NONE -i NONE -n -es -V1 -S test/test.vim`.

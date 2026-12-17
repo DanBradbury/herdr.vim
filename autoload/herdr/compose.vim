@@ -4,10 +4,70 @@ import autoload 'herdr/projects.vim' as Projects
 
 # One composer at a time. The dashboard keeps polling paused until Closed.
 const MACHINE = 0
-const AGENT = 1
-const DIRECTORY = 2
-const TASK = 3
-const SUBMIT = 4
+const SPACE = 1
+const AGENT = 2
+const DIRECTORY = 3
+const TASK = 4
+const SUBMIT = 5
+
+def ContainsTerminal(space: dict<any>, address: string): bool
+    for tab in space.tabs
+        for term in tab.terminals
+            if term.terminal == address
+                return true
+            endif
+        endfor
+    endfor
+    return false
+enddef
+
+def SelectSpace(f: dict<any>, step: number): void
+    if empty(f.spaces)
+        return
+    endif
+    var target: string = f.machines[f.index].name
+    var choices: list<any> = f.spaces[target]
+    var size: number = len(choices)
+    var idx: number = (f.selected[target] + step + size) % size
+    f.selected[target] = idx
+    f.space = choices[idx]
+enddef
+
+def SpacesLoaded(id: number, f: dict<any>, code: number, out: string, err: string): void
+    if empty(popup_getpos(id))
+        return
+    endif
+    f.space = {action: 'background', name: 'Background only (desktop unavailable)'}
+    if code != 0
+        Paint(id, f)
+        return
+    endif
+    try
+        var spaces: list<any> = json_decode(out).spaces
+        for m in f.machines
+            var choices: list<any> = []
+            var preferred: number = -1
+            for space in spaces
+                if (space.machine ?? '') != m.name
+                    continue
+                endif
+                if (preferred < 0 && space.active) || (!empty(f.address) && ContainsTerminal(space, f.address))
+                    preferred = len(choices)
+                endif
+                add(choices, {action: 'tab.new', id: space.id, name: space.name})
+            endfor
+            f.selected[m.name] = preferred < 0 ? len(choices) : preferred
+            add(choices, {action: 'space.new', name: 'New space'})
+            add(choices, {action: 'background', name: 'Background only'})
+            f.spaces[m.name] = choices
+        endfor
+        SelectSpace(f, 0)
+    catch
+        f.spaces = {}
+        f.error = 'Could not read desktop spaces.'
+    endtry
+    Paint(id, f)
+enddef
 
 def Insert(f: dict<any>, text: string): void
     var name: string = f.field == DIRECTORY ? 'query' : 'task'
@@ -36,6 +96,9 @@ def Change(f: dict<any>, step: number): void
         f.paths[f.machines[f.index].name] = f.path
         f.index = (f.index + step + size) % size
         f.path = get(f.paths, f.machines[f.index].name, '')
+        SelectSpace(f, 0)
+    elseif f.field == SPACE
+        SelectSpace(f, step)
     elseif f.field == AGENT
         f.app = f.app == 'codex' ? 'claude' : 'codex'
     endif
@@ -86,6 +149,7 @@ def Search(id: number, f: dict<any>, lines: list<string>, height: number): void
     f.choice = max([0, min([f.choice, count - 1])])
     f.top = max([0, min([count - height, f.choice - height / 2])])
     add(lines, printf('  Projects   %d   %s', count, f.scans[target]))
+    f.firstMatch = len(lines) + 1
     for i in range(height)
         var n: number = f.top + i
         var path: string = get(f.matches, n, '')
@@ -178,6 +242,12 @@ def Paint(id: number, f: dict<any>): void
     else
         var host: string = get(f.hosts, m.name, get(m, 'host', ''))
         add(lines, '  Machine     ‹ ' .. (m.name ?? 'Local') .. ' ›   ' .. m.state .. '   ' .. host)
+        if empty(f.spaces)
+            add(lines, '  Space       ' .. f.space.name)
+        else
+            var counter: string = printf('%d/%d', f.selected[m.name] + 1, len(f.spaces[m.name]))
+            add(lines, '  Space       ‹ ' .. f.space.name .. ' ›   ' .. counter .. '   Ctrl-G')
+        endif
         add(lines, '  Agent       ‹ ' .. (f.app == 'codex' ? 'Codex' : 'Claude') .. ' ›')
         var path: string = f.field == DIRECTORY ? f.query : f.path
         var caret: number = f.field == DIRECTORY ? f.pos : strchars(path)
@@ -190,11 +260,14 @@ def Paint(id: number, f: dict<any>): void
         add(lines, '  Directory   ' .. (path ?? 'Enter a path on this machine'))
         active = f.field + 1
     endif
-    add(lines, '')
+    if !f.follow && f.field != DIRECTORY
+        add(lines, '  Worktree    ' .. (f.isolate ? '[x] New branch  herdr/' .. f.token : '[ ] Create new worktree') .. '   Ctrl-T')
+    else
+        add(lines, '')
+    endif
     var height: number = max([1, min([7, &lines - 15])])
     if f.field == DIRECTORY
         Search(id, f, lines, height)
-        active = 3
     else
         add(lines, '  ' .. (f.follow ? 'Message' : 'Task'))
         if f.field == TASK
@@ -224,7 +297,7 @@ def Paint(id: number, f: dict<any>): void
     lines[active - 1] = '›' .. strpart(lines[active - 1], 1)
     popup_settext(id, lines)
     if f.field == DIRECTORY && !empty(f.matches)
-        win_execute(id, ':match PmenuSel /\%' .. (6 + f.choice - f.top) .. 'l.*/')
+        win_execute(id, ':match PmenuSel /\%' .. (f.firstMatch + f.choice - f.top) .. 'l.*/')
     else
         win_execute(id, ':match none')
     endif
@@ -243,14 +316,16 @@ def Handle(id: number, key: string, f: dict<any>): bool
         if col < 1 || col > f.width
             return true
         endif
-        if !f.follow && line >= 1 && line <= 3
+        if !f.follow && line >= 1 && line <= DIRECTORY + 1
             Focus(f, line - 1)
             if f.field < DIRECTORY && col >= 15
                 Change(f, col == 15 ? -1 : 1)
             endif
+        elseif !f.follow && f.field != DIRECTORY && line == DIRECTORY + 2
+            f.isolate = !f.isolate
         elseif f.field == DIRECTORY
-            var index: number = f.top + line - 6
-            if line >= 6 && line < f.submitLine - 1 && index < len(f.matches)
+            var index: number = f.top + line - f.firstMatch
+            if line >= f.firstMatch && line < f.submitLine - 1 && index < len(f.matches)
                 f.choice = index
                 Pick(f)
             endif
@@ -289,13 +364,19 @@ def Handle(id: number, key: string, f: dict<any>): bool
                 f.choice = 0
             endif
         endif
+    elseif key == "\<C-T>" && !f.follow
+        f.isolate = !f.isolate
+    elseif key == "\<C-G>" && !f.follow
+        Focus(f, f.field == SPACE ? TASK : SPACE)
     elseif key == "\<C-F>" && !f.follow
         Focus(f, DIRECTORY)
     elseif key == "\<Esc>" || key == "\<C-C>"
         popup_close(id, 0)
         return true
     elseif key == "\<C-S>" || (f.field >= TASK && key == "\<CR>" && and(getcharmod(), 2) == 0)
-        if !f.follow && f.machines[f.index].state != 'connected'
+        if !f.follow && empty(f.space.action)
+            f.error = 'Check the space when loaded, then submit again.'
+        elseif !f.follow && f.machines[f.index].state != 'connected'
             Focus(f, MACHINE)
             f.error = 'Machine unavailable. Select a connected machine.'
         elseif !f.follow && empty(trim(f.path))
@@ -325,7 +406,7 @@ def Handle(id: number, key: string, f: dict<any>): bool
     return true
 enddef
 
-export def Open(machines: list<any>, hosts: dict<string>, dirs: dict<list<string>>, row: dict<any>, follow: bool, Run: func, Done: func): void
+export def Open(machines: list<any>, hosts: dict<string>, dirs: dict<list<string>>, row: dict<any>, follow: bool, Run: func, ListSpaces: func, Done: func): void
     var target: string = get(row, 'machine', '')
     var idx: number = index(mapnew(machines, (_, m) => m.name), target)
     if idx < 0
@@ -338,9 +419,11 @@ export def Open(machines: list<any>, hosts: dict<string>, dirs: dict<list<string
         throw 'Enlarge Vim to at least 42 columns and 16 lines.'
     endif
     var f: dict<any> = {
+        isolate: false, token: strftime('%Y%m%d-%H%M%S') .. '-' .. printf('%06x', and(rand(), 0xffffff)),
         field: -1, scans: {}, run: Run, matches: [], query: '', choice: 0,
         machines: machines, dirs: dirs, hosts: hosts, index: idx, path: path, paths: {'': getcwd()},
         app: follow ? row.agent : 'codex', address: get(row, 'address', ''),
+        spaces: {}, selected: {}, space: {action: '', name: 'Loading...'},
         follow: follow, task: '', width: width, error: '',
     }
     Focus(f, follow ? TASK : empty(row) ? MACHINE : empty(path) ? DIRECTORY : TASK)
@@ -354,6 +437,9 @@ export def Open(machines: list<any>, hosts: dict<string>, dirs: dict<list<string
     })
     try
         Paint(id, f)
+        if !follow
+            ListSpaces((code, out, err) => SpacesLoaded(id, f, code, out, err))
+        endif
     catch
         popup_close(id, 0)
         throw 'Composer: ' .. v:exception
