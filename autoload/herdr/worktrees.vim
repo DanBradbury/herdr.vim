@@ -36,11 +36,13 @@ export def Pending(): list<string>
     if empty(dir) || !isdirectory(dir)
         return []
     endif
+    var pending: list<string>
     try
-        return readdir(dir, (name) => name =~# '^\d\{8}-\d\{6}-\x\{6}$' && !has_key(checking, name))
+        pending = readdir(dir, (name) => name =~# '^\d\{8}-\d\{6}-\x\{6}$' && !has_key(checking, name))
     catch /^Vim\%((\a\+)\)\=:E484/
         return []
     endtry
+    return pending
 enddef
 
 def Normalize(path: string): string
