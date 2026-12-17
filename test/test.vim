@@ -4,6 +4,10 @@ let $HERDR_LOG = tempname()
 let g:herdr_executable = ['python', 'test/mock.py']
 let g:herdr_app_executable = ''
 let g:herdr_refresh_interval = 0
+let g:herdr_worktree_state_dir = tempname()
+function! Removals()
+    return filter(map(readfile($HERDR_LOG), 'json_decode(v:val)'), 'index(v:val, "remove") >= 0')
+endfunction
 " Let timers, chained job callbacks and short-lived attach splits finish.
 function! WaitForJobs()
     let start = reltime()
@@ -65,6 +69,7 @@ call feedkeys("d\<C-T>", 'xt')
 let checkbox = getbufline(winbufnr(popup_list()[0]), 5)[0]
 let branch = matchstr(checkbox, 'herdr/[-0-9a-f]*')
 call assert_match('\[x\] New branch  herdr/', checkbox)
+let $MOCK_LIVE = 'mac/t4'
 call feedkeys("isolated\<CR>", 'xt')
 call WaitForJobs()
 let calls = map(readfile($HERDR_LOG), 'json_decode(v:val)')
@@ -73,6 +78,26 @@ let dest = '/Users/me/a repo-herdr-' . split(branch, '/')[-1]
 call assert_equal(['worktree', 'add', '-b', branch, '--', dest, repeat('a', 40)], adds[-1][-7:])
 let starts = filter(calls, 'v:val[0] == "run"')
 call assert_equal(prefix + [dest, '--on', 'mac', '--', 'codex', 'isolated'], starts[-1])
+" A done agent is still live, even after changing directories.
+call assert_equal([], Removals())
+call assert_equal([split(branch, '/')[-1]], readdir(g:herdr_worktree_state_dir))
+let $MOCK_LIVE = 'mac/t5'
+let $MOCK_CWD = dest . '/src'
+HerdrRefresh
+call WaitForJobs()
+call assert_equal([], Removals())
+unlet $MOCK_LIVE $MOCK_CWD
+let $MOCK_OFFLINE = 'yes'
+HerdrRefresh
+call WaitForJobs()
+call assert_equal([], Removals())
+unlet $MOCK_OFFLINE
+normal q
+Herdr
+call WaitForJobs()
+call assert_equal([['exec', '--cwd', '/Users/me/a repo', '--timeout', '120', '--on', 'mac', '--', 'git', 'worktree', 'remove', '--', dest]], Removals())
+call assert_equal([], readdir(g:herdr_worktree_state_dir))
+call search('codex')
 let $MOCK_ADD_FAIL = 'yes'
 call feedkeys("d\<C-T>must not launch\<CR>", 'xt')
 call WaitForJobs()
@@ -114,6 +139,7 @@ call assert_equal('space.new', newcall[2])
 call assert_equal({'machine': '', 'argv': ['codex'], 'task': 'local', 'folder': getcwd(), 'focus': v:false}, json_decode(newcall[3]))
 call search('codex')
 call assert_equal([], Attachments())
+let $MOCK_LIVE = 'mac/t3'
 call feedkeys("d\<C-T>\<C-O>isolated", 'xt')
 call WaitForJobs()
 call feedkeys("\<CR>", 'xt')
@@ -122,6 +148,15 @@ let options = json_decode(DesktopLaunches()[-1][3])
 call assert_equal('mac/a', options.space)
 call assert_match('^/Users/me/a repo-herdr-', options.folder)
 call assert_equal([['attach', 'mac/t3']], Attachments())
+call assert_equal(1, len(readdir(g:herdr_worktree_state_dir)))
+unlet $MOCK_LIVE
+let $MOCK_DIRTY = 'yes'
+HerdrRefresh
+call WaitForJobs()
+call assert_match('Worktree kept', getline('$'))
+call assert_equal(1, len(Removals()))
+unlet $MOCK_DIRTY
+call assert_equal(0, delete(g:herdr_worktree_state_dir, 'd'))
 let $MOCK_TAB_FAIL = 'yes'
 HerdrDispatch
 call WaitForJobs()
