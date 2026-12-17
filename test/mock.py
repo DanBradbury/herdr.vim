@@ -1,6 +1,7 @@
 import json
 import os
 import sys
+import time
 
 args = sys.argv[1:]
 # Dashboard refreshes run concurrently with attach. Only log actions under test.
@@ -53,5 +54,7 @@ elif args[0] == "run":
     print(json.dumps({} if os.getenv("MOCK_NO_ADDRESS") else dict(address=address)))
 elif args[0] == "attach":
     assert len(args) == 2 and args[1]
+    if os.getenv("MOCK_HOLD_ATTACH"):
+        time.sleep(30)
 else:
     print(json.dumps(dict(address="mac/t1")))

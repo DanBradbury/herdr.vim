@@ -27,6 +27,8 @@ Configure machines in Herdr. The dashboard uses the same core as hc.
 
 `:HerdrRefresh` refreshes an open dashboard. `:HerdrDispatch` opens the composer directly and loads the dashboard first if needed.
 
+Closing the last window showing an attachment or quitting Vim detaches it. The Herdr session keeps running in the background. From Terminal mode, press **Ctrl-W** then type `:q` to close the split or `:qa` to quit Vim. To reconnect, open `:Herdr`, select the session and press **a**.
+
 ### Dispatch
 
 Press `d` on a machine or terminal. Choose **Codex**, **Claude** or **Terminal** in the Session field. Local sessions default to the current Vim window’s `:pwd`. Remote terminals supply their own directory.
