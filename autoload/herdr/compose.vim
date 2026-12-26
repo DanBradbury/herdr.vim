@@ -28,7 +28,7 @@ const GLYPHS: dict<dict<any>> = {
         left: '<', right: '>', point: '>', up: '^', down: 'v', back: '<-', forward: '->'},
 }
 
-def Glyph(name: string): any
+export def Glyph(name: string): any
     var glyphSet: string = get(g:, 'herdr_glyphs', 'unicode')
     if &encoding != 'utf-8' || !has_key(GLYPHS, glyphSet)
         glyphSet = &encoding != 'utf-8' ? 'ascii' : 'unicode'

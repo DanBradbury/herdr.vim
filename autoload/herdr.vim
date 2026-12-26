@@ -2,6 +2,7 @@ vim9script
 
 import autoload 'herdr/compose.vim' as Composer
 import autoload 'herdr/dashboard.vim' as Dashboard
+import autoload 'herdr/preview.vim' as Preview
 import autoload 'herdr/worktrees.vim' as Trees
 
 var board: number = -1
@@ -139,8 +140,9 @@ def Draw(focus: string = ''): void
             shells: len(group) - count, sessions: sessions})
     endfor
     var totals: list<number> = [len(machines), agents, working, blocked, reviews]
-    rows = Dashboard.Render(board, winwidth(win), groups, totals, synced, shells, notice)
+    rows = Dashboard.Render(board, Preview.Columns(win), groups, totals, synced, shells, notice)
     if !first && empty(key)
+        Peek()
         return
     endif
     # If a session disappears, stay on its machine.
@@ -155,6 +157,36 @@ def Draw(focus: string = ''): void
     endfor
     if target > 0
         win_execute(win, 'call cursor(' .. target .. ', 1)')
+    endif
+    Peek()
+enddef
+
+def Peek(): void
+    var win: number = bufwinid(board)
+    if win > 0 && Preview.IsOpen()
+        Preview.Sync(win, get(rows, string(getcurpos(win)[1]), {}))
+    endif
+enddef
+
+def TogglePreview(): void
+    if Preview.IsOpen()
+        Preview.Close()
+    elseif !has_key(Selected(), 'address')
+        Message('Select a terminal row first.')
+    elseif winwidth(0) < 40 || winheight(0) < 12
+        Message('Enlarge this window to preview a session.')
+    else
+        # Restore the full width once the event that closed the preview is over.
+        Preview.Open(Run, () => timer_start(0, (_) => Draw()))
+        Draw()
+    endif
+enddef
+
+def Quit(): void
+    if Preview.IsOpen()
+        Preview.Close()
+    else
+        bwipeout
     endif
 enddef
 
@@ -268,6 +300,7 @@ def Loaded(pending: list<string>, focus: string, code: number, out: string, err:
 enddef
 
 export def Refresh(): void
+    Preview.Read()
     if busy || composing || board < 0 || bufwinid(board) < 0
         return
     endif
@@ -501,6 +534,7 @@ def Stop(): void
         timer_stop(timer)
     endif
     board = -1
+    Preview.Forget()
 enddef
 
 export def Open(): void
@@ -528,8 +562,11 @@ export def Open(): void
     nnoremap <buffer> i <ScriptCmd>Action('interrupt')<CR>
     nnoremap <buffer> s <ScriptCmd>Action('shells')<CR>
     nnoremap <buffer> <CR> <ScriptCmd>Action('output')<CR>
+    nnoremap <buffer> <nowait> <Space> <ScriptCmd>TogglePreview()<CR>
     nnoremap <buffer> r <Cmd>HerdrRefresh<CR>
-    nnoremap <buffer> q <Cmd>bwipeout<CR>
+    nnoremap <buffer> q <ScriptCmd>Quit()<CR>
+    autocmd CursorMoved <buffer> Peek()
+    autocmd BufLeave <buffer> Preview.Close()
     autocmd BufWipeout <buffer> ++once Stop()
     autocmd WinResized,VimResized <buffer> Draw()
     autocmd ColorScheme <buffer> Dashboard.Colors()

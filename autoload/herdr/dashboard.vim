@@ -237,7 +237,7 @@ export def Render(buf: number, width: number, groups: list<dict<any>>, totals: l
         if v.width >= 72
             Line(v)
         endif
-        Shortcuts(v, ['s ' .. (shells ? 'Hide' : 'Show') .. ' shells', 'r Refresh', 'q Close'])
+        Shortcuts(v, ['s ' .. (shells ? 'Hide' : 'Show') .. ' shells', 'Space Preview', 'r Refresh', 'q Close'])
     endif
     if !empty(notice)
         Line(v)

@@ -21,6 +21,7 @@ The dashboard groups sessions by machine. The header shows agent totals and the 
 | j / k or ↓ / ↑ | Select the next or previous machine or session. |
 | d | Open the dispatch popup for the selected machine or terminal. |
 | p | Submit a follow-up to an idle or done agent after checking its current state. |
+| Space | Preview the selected session beside the dashboard. Press again to close. |
 | Enter | Read the terminal screen and recent history in a split. Close with q. |
 | a | Attach interactively in a Vim terminal. Detach with Ctrl-]. |
 | n | Jump to the next session that needs review. |
@@ -39,6 +40,14 @@ When a session changes to `done`, `blocked` or `error`, the dashboard shows a **
 Press **n** to cycle through flagged sessions. **Enter** opens the output, **a** attaches, and **x** dismisses the notification without opening anything. All three clear the flag. It also clears if the agent resumes work or the session disappears.
 
 Notifications are visual by default. To play one system sound per refresh with new notifications, set `g:herdr_bell = true` in a Vim9 vimrc or `let g:herdr_bell = 1` in a legacy vimrc. Sound requires Vim with `+sound` and an available system sound. With automatic refresh disabled, press **r** to check for changes.
+
+### Quick preview
+
+Press **Space** on a session to see its live screen without leaving the dashboard. The preview opens on the right, or over half the window when it's narrower than 96 columns. It updates about once a second and follows the selection as you press **j** and **k**.
+
+The dashboard keeps focus, so its keys act on the session you're viewing. Press **a** to attach, **p** to prompt, **i** to interrupt or **Enter** to open the output with history. The preview stays visible while you write a prompt. Use **Ctrl-U** and **Ctrl-D** or the mouse wheel to scroll. A preview leaves the review flag in place, so press **x** to dismiss it. Press **Space**, **Esc** or **q** to close it.
+
+If `g:herdr_refresh_interval` is 0, press **r** to update the preview.
 
 ### Detaching and reattaching
 
@@ -132,4 +141,4 @@ In a Vim9 vimrc, set `g:herdr_refresh_interval = 10000` for ten seconds or 0 for
 
 The selected directory must exist on the machine. Agent sessions also need the corresponding CLI, and worktrees need a Git repository. Each dispatch starts a separate terminal. Without the worktree option, concurrent agents in the same directory can edit the same files. A successful start means Herdr created a terminal. Inspect its output for sign-in or trust requests.
 
-Run the mock tests from this directory with Python on PATH and `vim -Nu NONE -i NONE -n -es -V1 -S test/test.vim`.
+Run the mock tests from this directory with Python on PATH: `vim -Nu NONE -i NONE -n -es -V1 -S test/test.vim`, then the same command with `test/preview.vim`. They are independent and can run at the same time.
