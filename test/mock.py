@@ -40,7 +40,8 @@ if args[0] == "connect":
     sys.exit()
 
 machine = dict(name="mac", host="studio", state="connected")
-agent = dict(address="mac/t1", cwd="/Users/me/a repo", agent="codex", status="idle")
+agent = dict(address="mac/t1", cwd="/Users/me/a repo", agent="codex",
+             status=os.getenv("MOCK_REMOTE_STATUS", "idle"))
 shell = dict(address="t2", cwd="/tmp", agent="zsh")
 if args[0] == "exec" and "git" in args:
     assert args[args.index("--on") + 1] == "mac"
@@ -77,11 +78,14 @@ elif args[0] in ("machine", "ls"):
         terminals.append(dict(address=os.environ["MOCK_LIVE"], status="done",
                               agent="codex", cwd=os.getenv("MOCK_CWD", "/tmp")))
     if os.getenv("MOCK_DASHBOARD"):
+        turn = int(os.getenv("MOCK_TURN", "0"))
         terminals.extend([
-            dict(address="t10", agent="codex", status="working", cwd="/tmp/blocked", where="main"),
+            dict(address="t10", agent="codex", status="done" if turn else "working",
+                 turn=turn, cwd="/tmp/blocked", where="main"),
             dict(address="t12", agent="claude-code", status="blocked", cwd="/tmp/" + "界" * 24, where="feature"),
         ])
-        print(json.dumps(dict(machines=[machine, dict(name="build", state="offline")], terminals=terminals)))
+        print(json.dumps(dict(machines=[machine, dict(name="build", host="build", state="offline")],
+                              terminals=terminals)))
         sys.exit()
     if os.getenv("MOCK_SESSION"):
         session = dict(address="t4", cwd="/tmp/project", agent="pwsh.exe", state="live")

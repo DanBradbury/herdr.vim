@@ -87,6 +87,17 @@ def Move(step: number, count: number): void
     endwhile
 enddef
 
+def NextReview(): void
+    var last: number = line('$')
+    for step in range(1, last)
+        var n: number = (line('.') - 1 + step) % last + 1
+        if get(get(rows, string(n), {}), 'review', false)
+            cursor(n, 1)
+            return
+        endif
+    endfor
+enddef
+
 def Draw(focus: string = ''): void
     if board < 0 || composing
         return
@@ -102,6 +113,7 @@ def Draw(focus: string = ''): void
     var agents: number = 0
     var working: number = 0
     var blocked: number = 0
+    var reviews: number = 0
     for m in machines
         var group: list<any> = filter(copy(terminals), (_, t) => Host(t.address) == m.name)
         var count: number = len(filter(copy(group), (_, t) => !empty(get(t, 'status', ''))))
@@ -118,12 +130,15 @@ def Draw(focus: string = ''): void
             elseif status == 'blocked'
                 blocked += 1
             endif
+            if get(t, 'review', false)
+                reviews += 1
+            endif
             add(sessions, t)
         endfor
         add(groups, {name: m.name, state: m.state, host: host, agents: count,
             shells: len(group) - count, sessions: sessions})
     endfor
-    var totals: list<number> = [len(machines), agents, working, blocked]
+    var totals: list<number> = [len(machines), agents, working, blocked, reviews]
     rows = Dashboard.Render(board, winwidth(win), groups, totals, synced, shells, notice)
     if !first && empty(key)
         return
@@ -141,6 +156,16 @@ def Draw(focus: string = ''): void
     if target > 0
         win_execute(win, 'call cursor(' .. target .. ', 1)')
     endif
+enddef
+
+def Dismiss(address: string): void
+    for t in terminals
+        if t.address == address && get(t, 'review', false)
+            t.review = false
+            Draw()
+            return
+        endif
+    endfor
 enddef
 
 def Message(msg: string): void
@@ -166,6 +191,33 @@ def Names(code: number, out: string, err: string): void
     endif
 enddef
 
+# Compare successful polls only. A turn can finish between polls without
+# the dashboard ever seeing "working".
+def UpdateReviews(previous: list<any>): void
+    var prior: dict<any> = {}
+    for t in previous
+        prior[t.address] = t
+    endfor
+    var ring: bool = false
+    for t in terminals
+        var old: dict<any> = get(prior, t.address, {})
+        var status: string = get(t, 'status', '')
+        t.review = false
+        if empty(old) || index(['done', 'blocked', 'error'], status) < 0
+            continue
+        endif
+        if status != get(old, 'status', '') || get(t, 'turn', 0) > get(old, 'turn', 0)
+            t.review = true
+            ring = true
+        else
+            t.review = get(old, 'review', false)
+        endif
+    endfor
+    if ring && board >= 0 && get(g:, 'herdr_bell', false) && has('sound')
+        sound_playevent(has('win32') ? 'SystemAsterisk' : has('mac') ? 'Tink' : 'bell')
+    endif
+enddef
+
 def Loaded(pending: list<string>, focus: string, code: number, out: string, err: string): void
     busy = false
     # A snapshot requested before dispatch may not contain the new terminal.
@@ -182,6 +234,7 @@ def Loaded(pending: list<string>, focus: string, code: number, out: string, err:
         var data: dict<any> = json_decode(out)
         var local: dict<any> = {name: '', host: hostname(), state: 'connected'}
         machines = [local] + get(data, 'machines', [])
+        var previous: list<any> = terminals
         terminals = get(data, 'terminals', [])
         var live: dict<string> = {}
         for t in terminals
@@ -196,6 +249,7 @@ def Loaded(pending: list<string>, focus: string, code: number, out: string, err:
             endif
         endfor
         launched = live
+        UpdateReviews(previous)
         if (empty(synced) && notice =~ '^Error:') || notice =~ '^Error:.*hc exited'
             notice = ''
         endif
@@ -237,6 +291,7 @@ def Output(target: string, code: number, out: string, err: string): void
     if Failed(code, out, err) || bufnr() != board
         return
     endif
+    Dismiss(target)
     botright new
     setlocal buftype=nofile bufhidden=wipe noswapfile nobuflisted
     execute 'file ' .. fnameescape('Herdr-output-' .. substitute(target, '/', '-', 'g') .. '-' .. bufnr())
@@ -276,6 +331,7 @@ def Attach(address: string): void
         if !empty(key)
             execute 'tnoremap <buffer> ' .. key .. ' <ScriptCmd>job_stop(term_getjob(bufnr()))<CR>'
         endif
+        Dismiss(address)
     catch
         Message('Error: could not attach to ' .. address .. '  ' .. v:exception)
     endtry
@@ -422,6 +478,8 @@ def Action(op: string): void
     var id: string = row.address
     if op == 'output'
         Run(['read', '--lines', '120', id], (c, o, e) => Output(id, c, o, e))
+    elseif op == 'dismiss'
+        Dismiss(id)
     elseif op == 'attach'
         Attach(id)
     elseif op == 'interrupt'
@@ -462,6 +520,8 @@ export def Open(): void
     nnoremap <buffer> k <ScriptCmd>Move(-1, v:count1)<CR>
     nnoremap <buffer> <Down> <ScriptCmd>Move(1, v:count1)<CR>
     nnoremap <buffer> <Up> <ScriptCmd>Move(-1, v:count1)<CR>
+    nnoremap <buffer> n <ScriptCmd>NextReview()<CR>
+    nnoremap <buffer> x <ScriptCmd>Action('dismiss')<CR>
     nnoremap <buffer> d <ScriptCmd>Dispatch()<CR>
     nnoremap <buffer> p <ScriptCmd>Action('prompt')<CR>
     nnoremap <buffer> a <ScriptCmd>Action('attach')<CR>

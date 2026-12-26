@@ -85,10 +85,57 @@ call assert_match('t12 .*blocked', getline('.'))
 call assert_equal(0, search('LOCATION', 'nw'))
 call assert_equal([], filter(getline(1, '$'), 'strdisplaywidth(v:val) > winwidth(0)'))
 call assert_true(search('Interrupt.*Show shells', 'nw') > 0)
+
+" An already blocked session is quiet. New reviews survive redraws without
+" moving the selection, and n wraps between local and remote sessions.
+call assert_equal(0, search('Needs review', 'nw'))
+let $MOCK_TURN = '1'
+let $MOCK_REMOTE_STATUS = 'blocked'
+HerdrRefresh
+call WaitForJobs()
+call assert_match('t12 .*blocked', getline('.'))
+call assert_true(search('Needs review  2', 'nw') > 0)
+call assert_equal([], filter(getline(1, '$'), 'strdisplaywidth(v:val) > winwidth(0)'))
+normal n
+call assert_match('^  !   t1 .*blocked', getline('.'))
+normal n
+call assert_match('^  !   t10 .*done', getline('.'))
+call assert_true(index(map(prop_list(line('.')), 'v:val.type'), 'HerdWarning') >= 0)
+normal x
+HerdrRefresh
+call WaitForJobs()
+call assert_true(search('Needs review  1', 'nw') > 0)
+call assert_match('t10 .*done', getline('.'))
+call assert_notmatch('^  !', getline('.'))
 only
+normal n
+call feedkeys("\<CR>", 'xt')
+call WaitForJobs()
+call assert_equal('hello from mac', getline(1))
+normal q
+call assert_equal(0, search('Needs review', 'nw'))
+call assert_match('t1 .*blocked', getline('.'))
+
+" Another turn completed between polls. Clear reviews when work resumes
+" or a session disappears.
+let $MOCK_TURN = '2'
+let $MOCK_REMOTE_STATUS = 'error'
+HerdrRefresh
+call WaitForJobs()
+call assert_true(search('Needs review  2', 'nw') > 0)
+call assert_match('^  !   t1 .*error', getline('.'))
+normal n
+call assert_match('^  !   t10 .*done', getline('.'))
+let $MOCK_REMOTE_STATUS = 'working'
+HerdrRefresh
+call WaitForJobs()
+call assert_true(search('Needs review  1', 'nw') > 0)
+unlet $MOCK_REMOTE_STATUS $MOCK_TURN
+call search('t12 .*blocked', 'cw')
 unlet $MOCK_DASHBOARD
 HerdrRefresh
 call WaitForJobs()
+call assert_equal(0, search('Needs review', 'nw'))
 call assert_equal([], filter(getline(1, '$'), 'v:val =~ "[^\\x00-\\x7f]"'))
 call assert_match('Local  connected', getline('.'))
 unlet g:herdr_glyphs
@@ -383,7 +430,11 @@ call assert_match('Agents 1', getline(1))
 
 " Detach directly in Terminal-Job mode, then reattach to the same session.
 let $MOCK_HOLD_ATTACH = 'yes'
-call search('codex', 'c')
+let $MOCK_REMOTE_STATUS = 'done'
+HerdrRefresh
+call WaitForJobs()
+call assert_true(search('^  !   t1 .*codex', 'cw') > 0)
+unlet $MOCK_REMOTE_STATUS
 let previous = len(Attachments())
 normal a
 call WaitForAttachments(previous + 1)
@@ -394,6 +445,7 @@ call feedkeys("\<C-]>", 'xt')
 call WaitForJobs()
 call assert_equal('dead', job_status(client))
 call assert_equal('herdr', &filetype)
+call assert_equal(0, search('Needs review', 'nw'))
 call assert_match('t1 .*codex', getline('.'))
 
 let g:mapleader = ','

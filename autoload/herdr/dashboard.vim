@@ -141,7 +141,7 @@ enddef
 def State(v: dict<any>, status: string): void
     var style: string = 'Muted'
     var mark: string = v.ascii ? '- ' : '· '
-    if status == 'blocked'
+    if status == 'blocked' || status == 'error'
         style = 'Warning'
         mark = '! '
     elseif index(['working', 'live', 'starting'], status) >= 0
@@ -173,7 +173,11 @@ def Sessions(v: dict<any>, m: dict<any>): void
     endif
     for t in m.sessions
         Line(v)
-        Put(v, t is m.sessions[-1] ? v.tail : v.rail, 'Rule')
+        if get(t, 'review', false)
+            Put(v, '  !   ', 'Warning')
+        else
+            Put(v, t is m.sessions[-1] ? v.tail : v.rail, 'Rule')
+        endif
         Put(v, split(t.address, '/')[-1], 'Muted', v.id)
         Put(v, Short(get(t, 'agent', '') ?? 'shell'), '', v.app)
         State(v, get(t, 'status', ''))
@@ -211,6 +215,11 @@ export def Render(buf: number, width: number, groups: list<dict<any>>, totals: l
     var remaining: number = v.width - 6 - v.id - v.app - v.state
     v.project = v.location ? remaining / 2 : 0
     Header(v, totals, synced)
+    if totals[4] > 0
+        Line(v)
+        Put(v, '  ! Needs review  ' .. totals[4], 'Warning')
+        Shortcuts(v, ['n Next', 'x Dismiss'])
+    endif
     Rule(v)
     for m in groups
         Line(v)

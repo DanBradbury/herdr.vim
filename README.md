@@ -23,12 +23,22 @@ The dashboard groups sessions by machine. The header shows agent totals and the 
 | p | Submit a follow-up to an idle or done agent after checking its current state. |
 | Enter | Read the terminal screen and recent history in a split. Close with q. |
 | a | Attach interactively in a Vim terminal. Detach with Ctrl-]. |
+| n | Jump to the next session that needs review. |
+| x | Dismiss the selected session’s notification. |
 | i | Request an interrupt after confirmation. |
 | s | Show or hide ordinary shells. |
 | r | Refresh immediately. |
 | q | Close the dashboard. |
 
 `:HerdrRefresh` refreshes an open dashboard. `:HerdrDispatch` opens the composer directly and loads the dashboard first if needed.
+
+### Review notifications
+
+When a session changes to `done`, `blocked` or `error`, the dashboard shows a **Needs review** count and marks its row with **!**. The first time a session appears, its current state is treated as the starting point. When Core reports a turn number, Vim can also detect a new turn that finished between refreshes.
+
+Press **n** to cycle through flagged sessions. **Enter** opens the output, **a** attaches, and **x** dismisses the notification without opening anything. All three clear the flag. It also clears if the agent resumes work or the session disappears.
+
+Notifications are visual by default. To play one system sound per refresh with new notifications, set `g:herdr_bell = true` in a Vim9 vimrc or `let g:herdr_bell = 1` in a legacy vimrc. Sound requires Vim with `+sound` and an available system sound. With automatic refresh disabled, press **r** to check for changes.
 
 ### Detaching and reattaching
 
