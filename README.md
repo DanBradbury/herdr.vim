@@ -43,7 +43,7 @@ Notifications are visual by default. To play one system sound per refresh with n
 
 ### Quick preview
 
-Press **Space** on a session to see its live screen without leaving the dashboard. The preview opens on the right, or over half the window when it's narrower than 96 columns. It updates about once a second and follows the selection as you press **j** and **k**.
+Press **Space** on a session to see its live screen, in its own colors and text styles, without leaving the dashboard. The preview opens on the right, or over half the window when it's narrower than 96 columns. It updates as the session prints and follows the selection as you press **j** and **k**.
 
 The dashboard keeps focus, so its keys act on the session you're viewing. Press **a** to attach, **p** to prompt, **i** to interrupt or **Enter** to open the output with history. The preview stays visible while you write a prompt. Use **Ctrl-U** and **Ctrl-D** or the mouse wheel to scroll. A preview leaves the review flag in place, so press **x** to dismiss it. Press **Space**, **Esc** or **q** to close it.
 

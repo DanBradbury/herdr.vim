@@ -24,6 +24,12 @@ endfunction
 function! Calls(name)
     return filereadable($HERDR_LOG) ? filter(map(readfile($HERDR_LOG), 'json_decode(v:val)'), 'v:val[0] == a:name') : []
 endfunction
+" The styles on the first preview line that matches, as [text, highlight].
+function! Styles(text)
+    let buf = winbufnr(popup_list()[0])
+    let n = match(Text(), a:text) + 1
+    return map(prop_list(n, {'bufnr': buf}), {_, p -> [strpart(Text()[n - 1], p.col - 1, p.length), execute('highlight ' . p.type)]})
+endfunction
 let $MOCK_DASHBOARD = 'yes'
 Herdr
 call WaitFor({-> search('t1 .*codex', 'nw') > 0})
@@ -47,7 +53,27 @@ call assert_match('codex   mac/t1   idle', Title())
 call assert_match('\[a\] Attach.*\[p\] Prompt.*\[i\] Interrupt', Text()[-1])
 call assert_equal([], filter(Text(), 'strdisplaywidth(v:val) > pos.core_width'))
 call assert_equal(1, len(filter(Text(), 'v:val =~ "^─"')))
-call assert_match('end$', Text()[-5])
+call assert_equal(1, len(filter(Text(), 'v:val =~ "end$"')))
+
+" Colors survive, a wide character does not shift them, and a colored bar
+" fills the preview without wrapping. Wrapped lines keep their color.
+let styles = Styles('^true')
+call assert_match('^true *$', styles[0][0])
+call assert_match('guifg=#0ac8fa', styles[0][1])
+call assert_match('^bar *$', styles[1][0])
+call assert_match('guibg=#3c145a', styles[1][1])
+call assert_equal(pos.core_width, strdisplaywidth(Text()[match(Text(), '^true')]))
+let reds = filter(range(1, len(Text())), {_, n -> Text()[n - 1] =~ '^red'})
+call assert_true(len(reds) > 1)
+for n in reds
+    call assert_equal(1, len(prop_list(n, {'bufnr': winbufnr(popup_list()[0])})))
+endfor
+call assert_equal([], Styles('screen one'))
+" A color scheme clears highlights. The preview restores its own.
+colorscheme default
+call assert_match('guifg=#0ac8fa', Styles('^true')[0][1])
+" With refresh disabled, nothing keeps running after the snapshot.
+call WaitFor({-> empty(term_list())})
 call assert_equal('herdr', &filetype)
 
 " Scroll, then refresh in place.
@@ -141,14 +167,32 @@ let g:herdr_refresh_interval = 5000
 let $MOCK_SCREEN = 'three'
 call feedkeys('r', 'xt')
 call Shows('screen three')
-let $MOCK_SCREEN = 'four'
+" Output streams in through one hidden terminal, without another process.
+let watching = term_list()
+call assert_equal(1, len(watching))
+call assert_false(buflisted(watching[0]))
+call writefile(['four'], $HERDR_LOG . '.screen')
 call Shows('screen four')
+call assert_equal(watching, term_list())
+" A resized session gets a terminal of the new size.
+let $MOCK_SIZE = '[220, 100]'
+call WaitFor({-> len(term_list()) == 1 && term_list() != g:watching})
+call assert_equal([100, 220], term_getsize(term_list()[0]))
+call writefile(['five'], $HERDR_LOG . '.screen')
+call Shows('screen five')
+let $MOCK_LIFE = 'exited'
+call Shows('session has ended')
+call WaitFor({-> empty(term_list())})
+unlet $MOCK_LIFE
+call Shows('screen five')
 only
 call feedkeys('qq', 'xt')
 call assert_equal([], popup_list())
 call assert_notequal('herdr', &filetype)
 sleep 300m
 call assert_equal([], timer_info())
+call assert_equal([], term_list())
+call delete($HERDR_LOG . '.screen')
 call delete($HERDR_LOG)
 if !empty(v:errors)
     for err in v:errors

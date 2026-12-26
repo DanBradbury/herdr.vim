@@ -7,7 +7,7 @@ sys.stdout.reconfigure(encoding="utf8")
 
 args = sys.argv[1:]
 # Dashboard refreshes run concurrently with attach. Only log actions under test.
-if args[0] in ("run", "attach", "send") or "worktree" in args:
+if args[0] in ("run", "attach", "send") and "--observe" not in args or "worktree" in args:
     with open(os.environ["HERDR_LOG"], "a", encoding="utf8") as f:
         print(json.dumps(args), file=f)
 if args[0] == "connect":
@@ -64,13 +64,25 @@ elif args[0] == "exec":
     assert args[1:3] == ["--on", "mac"]
     print("/Users/me/Documents/GitHub/packview.vim")
     print("/Users/me/Documents/GitHub/other")
-elif args[0] == "read" and "--lines" not in args:
-    if os.getenv("MOCK_READ_FAIL"):
-        sys.exit("read refused")
-    print("\n".join("%s line %d" % (args[1], n) for n in range(1, 81)))
+elif args[:2] == ["attach", "--observe"]:
+    # The viewer must be as large as the session, or its screen is garbled.
+    size = os.get_terminal_size()
+    assert [size.columns, size.lines] == json.loads(os.getenv("MOCK_SIZE", "[210, 90]"))
+    print("\n".join("%s line %d" % (args[2], n) for n in range(1, 81)))
     print("wide " * 40 + "end")
     print("\u2500" * 200)
-    print("screen " + os.getenv("MOCK_SCREEN", "one") + "\n\n")
+    print("\x1b[38;2;10;200;250mtrue\x1b[0m \u754c \x1b[48;2;60;20;90mbar" + " " * 190 + "\x1b[0m")
+    print("\x1b[31m" + "red " * 45 + "\x1b[0m")
+    shown = ""
+    while True:
+        screen = os.getenv("MOCK_SCREEN", "one")
+        if os.path.exists(os.environ["HERDR_LOG"] + ".screen"):
+            with open(os.environ["HERDR_LOG"] + ".screen") as f:
+                screen = f.read().strip() or screen
+        if screen != shown:
+            shown = screen
+            print("\rscreen " + screen + "   ", end="", flush=True)
+        time.sleep(0.05)
 elif args[0] == "read":
     print("hello from mac")
 elif args[0] in ("machine", "ls"):
@@ -103,7 +115,10 @@ elif args[0] in ("machine", "ls"):
         terminals.append(session)
     print(json.dumps(dict(machines=[machine], terminals=terminals)))
 elif args[0] == "get":
-    print(json.dumps(dict(state="live", status=dict(app="codex", state=os.getenv("MOCK_STATE", "idle")))))
+    if os.getenv("MOCK_READ_FAIL"):
+        sys.exit("read refused")
+    cols, rows = json.loads(os.getenv("MOCK_SIZE", "[210, 90]"))
+    print(json.dumps(dict(state=os.getenv("MOCK_LIFE", "live"), cols=cols, rows=rows, status=dict(app="codex", state=os.getenv("MOCK_STATE", "idle")))))
 elif args[0] == "run":
     if os.getenv("MOCK_RUN_FAIL"):
         sys.exit("launch refused")
