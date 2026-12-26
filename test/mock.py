@@ -3,6 +3,8 @@ import os
 import sys
 import time
 
+sys.stdout.reconfigure(encoding="utf8")
+
 args = sys.argv[1:]
 # Dashboard refreshes run concurrently with attach. Only log actions under test.
 if args[0] in ("run", "attach", "send") or "worktree" in args:
@@ -62,6 +64,13 @@ elif args[0] == "exec":
     assert args[1:3] == ["--on", "mac"]
     print("/Users/me/Documents/GitHub/packview.vim")
     print("/Users/me/Documents/GitHub/other")
+elif args[0] == "read" and "--lines" not in args:
+    if os.getenv("MOCK_READ_FAIL"):
+        sys.exit("read refused")
+    print("\n".join("%s line %d" % (args[1], n) for n in range(1, 81)))
+    print("wide " * 40 + "end")
+    print("\u2500" * 200)
+    print("screen " + os.getenv("MOCK_SCREEN", "one") + "\n\n")
 elif args[0] == "read":
     print("hello from mac")
 elif args[0] in ("machine", "ls"):
