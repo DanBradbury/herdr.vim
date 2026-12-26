@@ -246,7 +246,8 @@ def UpdateReviews(previous: list<any>): void
         endif
     endfor
     if ring && board >= 0 && get(g:, 'herdr_bell', false) && has('sound')
-        sound_playevent(has('win32') ? 'SystemAsterisk' : has('mac') ? 'Tink' : 'bell')
+        # Call by name so that Vim builds without +sound can compile this.
+        call('sound_playevent', [has('win32') ? 'SystemAsterisk' : has('mac') ? 'Tink' : 'bell'])
     endif
 enddef
 
