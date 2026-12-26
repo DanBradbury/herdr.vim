@@ -1,6 +1,7 @@
 vim9script
 
 import autoload 'herdr/projects.vim' as Projects
+import autoload 'herdr/spaces.vim' as Spaces
 
 # One composer at a time. The dashboard keeps polling paused until Closed.
 const MACHINE = 0
@@ -35,63 +36,27 @@ def Glyph(name: string): any
     return GLYPHS[glyphSet][name]
 enddef
 
-def ContainsTerminal(space: dict<any>, address: string): bool
-    for tab in space.tabs
-        for term in tab.terminals
-            if term.terminal == address
-                return true
-            endif
-        endfor
-    endfor
-    return false
-enddef
-
 def SelectSpace(f: dict<any>, step: number): void
-    if empty(f.spaces)
+    var machine: dict<any> = f.machines[f.index]
+    if !has_key(f.spaces, machine.name)
+        f.space = {name: machine.state == 'connected' ? 'Loading...' : 'Machine unavailable'}
         return
     endif
-    var target: string = f.machines[f.index].name
-    var choices: list<any> = f.spaces[target]
-    var size: number = len(choices)
-    var idx: number = (f.selected[target] + step + size) % size
-    f.selected[target] = idx
-    f.space = choices[idx]
+    var menu: dict<any> = f.spaces[machine.name]
+    var size: number = len(menu.choices)
+    menu.selected = (menu.selected + step + size) % size
+    f.space = menu.choices[menu.selected]
 enddef
 
-def SpacesLoaded(id: number, f: dict<any>, code: number, out: string, err: string): void
+def SpacesLoaded(id: number, f: dict<any>, target: string, menu: dict<any>): void
     if empty(popup_getpos(id))
         return
     endif
-    f.space = {action: 'background', name: 'Background only (desktop unavailable)'}
-    if code != 0
-        Paint(id, f)
-        return
-    endif
-    try
-        var spaces: list<any> = json_decode(out).spaces
-        for m in f.machines
-            var choices: list<any> = []
-            var preferred: number = -1
-            for space in spaces
-                if (space.machine ?? '') != m.name
-                    continue
-                endif
-                if (preferred < 0 && space.active) || (!empty(f.address) && ContainsTerminal(space, f.address))
-                    preferred = len(choices)
-                endif
-                add(choices, {action: 'tab.new', id: space.id, name: space.name})
-            endfor
-            f.selected[m.name] = preferred < 0 ? len(choices) : preferred
-            add(choices, {action: 'space.new', name: 'New space'})
-            add(choices, {action: 'background', name: 'Background only'})
-            f.spaces[m.name] = choices
-        endfor
+    f.spaces[target] = menu
+    if target ==# f.machines[f.index].name
         SelectSpace(f, 0)
-    catch
-        f.spaces = {}
-        f.error = 'Could not read desktop spaces.'
-    endtry
-    Paint(id, f)
+        Paint(id, f)
+    endif
 enddef
 
 def Insert(f: dict<any>, text: string): void
@@ -268,10 +233,10 @@ def Paint(id: number, f: dict<any>): void
     else
         var host: string = get(f.hosts, m.name, get(m, 'host', ''))
         add(lines, '  Machine     ' .. Glyph('left') .. ' ' .. (m.name ?? 'Local') .. ' ' .. Glyph('right') .. '   ' .. m.state .. '   ' .. host)
-        if empty(f.spaces)
+        if !has_key(f.spaces, m.name) || len(f.spaces[m.name].choices) == 1
             add(lines, '  Space       ' .. f.space.name)
         else
-            var counter: string = printf('%d/%d', f.selected[m.name] + 1, len(f.spaces[m.name]))
+            var counter: string = printf('%d/%d', f.spaces[m.name].selected + 1, len(f.spaces[m.name].choices))
             add(lines, '  Space       ' .. Glyph('left') .. ' ' .. f.space.name .. ' ' .. Glyph('right') .. '   ' .. counter .. '   Ctrl-G')
         endif
         add(lines, '  Session     ' .. Glyph('left') .. ' ' .. label .. ' ' .. Glyph('right')
@@ -333,7 +298,7 @@ def Paint(id: number, f: dict<any>): void
     else
         win_execute(id, ':match none')
     endif
-    win_execute(id, ':2match ' .. (empty(f.error) ? 'Comment' : 'WarningMsg') .. ' /\%' .. len(lines) .. 'l.*/')
+    win_execute(id, ':2match ' .. (empty(f.error) ? 'HerdMuted' : 'WarningMsg') .. ' /\%' .. len(lines) .. 'l.*/')
     win_execute(id, ':3match Title /\%' .. active .. 'l.*/')
 enddef
 
@@ -413,11 +378,11 @@ def Handle(id: number, key: string, f: dict<any>): bool
         popup_close(id, 0)
         return true
     elseif key == "\<C-S>" || (f.field >= TASK && key == "\<CR>" && and(getcharmod(), 2) == 0)
-        if !f.follow && empty(f.space.action)
-            f.error = 'Check the space when loaded, then submit again.'
-        elseif !f.follow && f.machines[f.index].state != 'connected'
+        if !f.follow && f.machines[f.index].state != 'connected'
             Focus(f, MACHINE)
             f.error = 'Machine unavailable. Select a connected machine.'
+        elseif !f.follow && !has_key(f.space, 'id')
+            f.error = 'Check the space when loaded, then submit again.'
         elseif !f.follow && empty(trim(f.path))
             Focus(f, DIRECTORY)
             f.error = 'Enter a directory on the selected machine.'
@@ -446,7 +411,7 @@ def Handle(id: number, key: string, f: dict<any>): bool
     return true
 enddef
 
-export def Open(machines: list<any>, hosts: dict<string>, dirs: dict<list<string>>, row: dict<any>, follow: bool, Run: func, ListSpaces: func, Done: func): void
+export def Open(machines: list<any>, hosts: dict<string>, dirs: dict<list<string>>, row: dict<any>, follow: bool, Run: func, hc: list<string>, Done: func): void
     var target: string = get(row, 'machine', '')
     var idx: number = index(mapnew(machines, (_, m) => m.name), target)
     if idx < 0
@@ -463,9 +428,10 @@ export def Open(machines: list<any>, hosts: dict<string>, dirs: dict<list<string
         field: -1, scans: {}, run: Run, matches: [], query: '', choice: 0,
         machines: machines, dirs: dirs, hosts: hosts, index: idx, path: path, paths: {'': getcwd()},
         app: follow ? row.agent : 'codex', address: get(row, 'address', ''),
-        spaces: {}, selected: {}, space: {action: '', name: 'Loading...'},
+        spaces: {}, lookup: {},
         follow: follow, attach: false, task: '', width: width, error: '',
     }
+    SelectSpace(f, 0)
     Focus(f, follow ? TASK : empty(row) ? MACHINE : empty(path) ? DIRECTORY : TASK)
     var id: number = popup_create('', {
         title: follow ? '  HERDR   /   Follow up  ' : '  HERDR   /   New dispatch  ',
@@ -473,12 +439,15 @@ export def Open(machines: list<any>, hosts: dict<string>, dirs: dict<list<string
         borderhighlight: ['Directory'], highlight: 'Normal', padding: [1, 1, 1, 1],
         minwidth: width, maxwidth: width, wrap: false, mapping: false,
         filter: (win, key) => Handle(win, key, f),
-        callback: (_, result) => Done(result == 1, f),
+        callback: (_, result) => {
+            Spaces.Stop(f.lookup)
+            Done(result == 1, f)
+        },
     })
     try
         Paint(id, f)
         if !follow
-            ListSpaces((code, out, err) => SpacesLoaded(id, f, code, out, err))
+            f.lookup = Spaces.Load(hc, machines, f.address, (name, menu) => SpacesLoaded(id, f, name, menu))
         endif
     catch
         popup_close(id, 0)

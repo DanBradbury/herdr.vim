@@ -1,6 +1,7 @@
 vim9script
 
 import autoload 'herdr/compose.vim' as Composer
+import autoload 'herdr/dashboard.vim' as Dashboard
 import autoload 'herdr/worktrees.vim' as Trees
 
 var board: number = -1
@@ -13,6 +14,8 @@ var rows: dict<dict<any>> = {}
 var machines: list<any> = []
 var hosts: dict<string> = {}
 var terminals: list<any> = []
+var launched: dict<string> = {}
+var newAddress: string = ''
 var notice: string = ''
 var synced: string = ''
 var jobs: dict<job> = {}
@@ -26,21 +29,6 @@ enddef
 
 def Run(args: list<string>, Callback: func): void
     Job(Hc() + args, Callback)
-enddef
-
-def Desktop(): list<string>
-    var path: string = expand('$LOCALAPPDATA/Programs/herdr-app/herdr-app.exe')
-    var cmd: any = get(g:, 'herdr_app_executable', has('win32') && executable(path) ? path : 'herdr-app')
-    return type(cmd) == v:t_list ? cmd : [cmd]
-enddef
-
-def ListSpaces(Callback: func): void
-    var cmd: list<string> = Desktop()
-    if empty(cmd) || !executable(cmd[0])
-        Callback(1, '', '')
-    else
-        Job(cmd + ['ls'], Callback)
-    endif
 enddef
 
 # Wait for both process exit and channel close, including buffered output.
@@ -84,31 +72,45 @@ def Host(addr: string): string
     return stridx(addr, '/') < 0 ? '' : split(addr, '/')[0]
 enddef
 
-def Short(path: string): string
-    return fnamemodify(substitute(path, '\\', '/', 'g'), ':t')
+def Move(step: number, count: number): void
+    var n: number = line('.')
+    var left: number = count
+    while left > 0
+        n += step
+        if n < 1 || n > line('$')
+            break
+        endif
+        if has_key(rows, string(n))
+            cursor(n, 1)
+            left -= 1
+        endif
+    endwhile
 enddef
 
-def Draw(): void
-    if board < 0 || !bufloaded(board) || composing
+def Draw(focus: string = ''): void
+    if board < 0 || composing
         return
     endif
-    var key: string = get(Selected(), 'key', '')
-    var lines: list<string> = ['']
+    var win: number = bufwinid(board)
+    if win < 0
+        return
+    endif
+    var selected: dict<any> = get(rows, string(getcurpos(win)[1]), {})
+    var key: string = bufnr() == board && !empty(focus) ? focus : get(selected, 'key', '')
+    var first: bool = empty(rows)
+    var groups: list<dict<any>> = []
     var agents: number = 0
     var working: number = 0
     var blocked: number = 0
-    rows = {}
     for m in machines
         var group: list<any> = filter(copy(terminals), (_, t) => Host(t.address) == m.name)
         var count: number = len(filter(copy(group), (_, t) => !empty(get(t, 'status', ''))))
         agents += count
-        var label: string = empty(m.name) ? 'Local' : m.name
         var host: string = get(m, 'host', get(hosts, m.name, ''))
-        add(lines, printf('  + %-21s %-16s Agents %2d   Shells %2d   %s', label, m.state, count, len(group) - count, host))
-        rows[string(len(lines))] = {key: 'machine:' .. label, machine: m.name}
+        var sessions: list<any> = []
         for t in group
             var status: string = get(t, 'status', '')
-            if empty(status) && !shells
+            if empty(status) && !shells && !has_key(launched, t.address)
                 continue
             endif
             if status == 'working'
@@ -116,29 +118,28 @@ def Draw(): void
             elseif status == 'blocked'
                 blocked += 1
             endif
-            var app: string = Short(get(t, 'agent', '') ?? 'shell')
-            var path: string = get(t, 'cwd', '')
-            var id: string = split(t.address, '/')[-1]
-            add(lines, printf('    %-6s %-14s %-11s %-25s %s', id, app, status ?? 'shell', Short(path), get(t, 'where', '')))
-            rows[string(len(lines))] = extend(copy(t), {key: t.address, machine: m.name})
+            add(sessions, t)
         endfor
-        add(lines, '')
+        add(groups, {name: m.name, state: m.state, host: host, agents: count,
+            shells: len(group) - count, sessions: sessions})
     endfor
-    lines[0] = printf('  HERDR    Machines %d    Agents %d    Working %d    Blocked %d      %s', len(machines), agents, working, blocked, synced)
-    extend(lines, ['  d dispatch    p prompt    <Enter> output    a attach    i interrupt',
-                   '  s toggle shells    r refresh    q close', '  ' .. notice])
-    setbufvar(board, '&modifiable', 1)
-    setbufline(board, 1, lines)
-    deletebufline(board, len(lines) + 1, '$')
-    setbufvar(board, '&modifiable', 0)
-    if bufnr() == board && key != ''
-        for [n, row] in items(rows)
-            if row.key == key
-                cursor(str2nr(n), 1)
-                return
-            endif
-        endfor
-        cursor(1, 1)
+    var totals: list<number> = [len(machines), agents, working, blocked]
+    rows = Dashboard.Render(board, winwidth(win), groups, totals, synced, shells, notice)
+    if !first && empty(key)
+        return
+    endif
+    # If a session disappears, stay on its machine.
+    var target: number = 0
+    for [n, row] in items(rows)
+        if row.key == key
+            target = str2nr(n)
+            break
+        elseif row.key == 'machine:' .. get(selected, 'machine', '')
+            target = str2nr(n)
+        endif
+    endfor
+    if target > 0
+        win_execute(win, 'call cursor(' .. target .. ', 1)')
     endif
 enddef
 
@@ -158,15 +159,20 @@ enddef
 
 def Names(code: number, out: string, err: string): void
     if code == 0
-        for m in json_decode(out).machines
+        for m in get(json_decode(out), 'machines', [])
             hosts[m.name] = m.host ?? ''
         endfor
         Draw()
     endif
 enddef
 
-def Loaded(pending: list<string>, code: number, out: string, err: string): void
+def Loaded(pending: list<string>, focus: string, code: number, out: string, err: string): void
     busy = false
+    # A snapshot requested before dispatch may not contain the new terminal.
+    if !empty(newAddress)
+        Refresh()
+        return
+    endif
     var dispatch: bool = pendingDispatch
     pendingDispatch = false
     if Failed(code, out, err)
@@ -175,14 +181,30 @@ def Loaded(pending: list<string>, code: number, out: string, err: string): void
     try
         var data: dict<any> = json_decode(out)
         var local: dict<any> = {name: '', host: hostname(), state: 'connected'}
-        machines = [local] + data.machines
-        terminals = data.terminals
-        synced = strftime('%H:%M:%S')
-        if notice =~ '^Error:.*hc exited'
+        machines = [local] + get(data, 'machines', [])
+        terminals = get(data, 'terminals', [])
+        var live: dict<string> = {}
+        for t in terminals
+            var app: string = get(launched, t.address, '')
+            if !empty(app)
+                live[t.address] = app
+                # Core can list a live agent before its first status event.
+                if app != 'terminal' && empty(get(t, 'status', ''))
+                    t.agent = app
+                    t.status = 'live'
+                endif
+            endif
+        endfor
+        launched = live
+        if (empty(synced) && notice =~ '^Error:') || notice =~ '^Error:.*hc exited'
             notice = ''
         endif
-        Draw()
-        Trees.Cleanup(pending, machines, terminals, Run, Message)
+        synced = strftime('%H:%M:%S')
+        Draw(has_key(live, focus) ? focus : '')
+        # An omitted terminal list cannot confirm that a checkout is unused.
+        if has_key(data, 'terminals')
+            Trees.Cleanup(pending, machines, terminals, Run, Message)
+        endif
         if dispatch && bufnr() == board
             Dispatch()
         endif
@@ -198,7 +220,9 @@ export def Refresh(): void
     busy = true
     # A dispatch that finishes during this poll must wait for the next snapshot.
     var pending: list<string> = Trees.Pending()
-    Run(['ls', '--json'], (c, o, e) => Loaded(pending, c, o, e))
+    var focus: string = newAddress
+    newAddress = ''
+    Run(['ls', '--json'], (c, o, e) => Loaded(pending, focus, c, o, e))
 enddef
 
 def Result(code: number, out: string, err: string): void
@@ -254,30 +278,19 @@ def Attach(address: string): void
 enddef
 
 def Launch(form: dict<any>, target: string, path: string, repo: string = ''): void
-    var cmd: list<string>
+    var args: list<string> = ['run', '--json', '--bg', '--no-parent', '--cwd', path]
     var space: dict<any> = form.space
-    if space.action == 'background'
-        cmd = Hc() + ['run', '--json', '--bg', '--no-parent', '--cwd', path]
-        if !empty(target)
-            extend(cmd, ['--on', target])
-        endif
-        if form.app != 'terminal'
-            extend(cmd, ['--', form.app] + (form.task =~ '^-' ? ['--'] : []) + [form.task])
-        endif
-    else
-        var options: dict<any> = {folder: path, focus: false}
-        if form.app != 'terminal'
-            options.argv = [form.app]
-            options.task = form.task
-        endif
-        if space.action == 'tab.new'
-            options.space = space.id
-        else
-            options.machine = target
-        endif
-        cmd = Desktop() + ['do', space.action, json_encode(options)]
+    if !empty(target)
+        extend(args, ['--on', target])
     endif
-    Job(cmd, (code, out, err) => {
+    if !empty(space.id)
+        # IDs are local to the target machine. Omitting herdr.tab requests a new tab.
+        extend(args, ['--keep', '--label', 'herdr.space=' .. space.id])
+    endif
+    if form.app != 'terminal'
+        extend(args, ['--', form.app] + (form.task =~ '^-' ? ['--'] : []) + [form.task])
+    endif
+    Run(args, (code, out, err) => {
         var info: string = form.isolate ? 'herdr/' .. form.token .. '  ' .. path : ''
         if code != 0
             var kept: string = form.isolate ? ' Worktree kept at ' .. info : ''
@@ -287,15 +300,23 @@ def Launch(form: dict<any>, target: string, path: string, repo: string = ''): vo
         var address: any
         try
             var data: dict<any> = json_decode(out)
-            address = get(data, 'terminal', get(data, 'address', ''))
+            address = get(data, 'address', '')
         catch
             address = ''
         endtry
         if type(address) != v:t_string || empty(trim(address))
             Message('Error: launch returned no terminal address. Check the dashboard.  ' .. info)
         else
-            var hint: string = form.app == 'terminal' && !shells ? '  Press s to show shells.' : ''
-            Message('Started ' .. address .. '  ' .. space.name .. '  ' .. info .. hint)
+            launched[address] = form.app
+            if indexof(terminals, (_, t) => t.address == address) < 0
+                var session: dict<any> = {address: address, cwd: path, agent: form.app}
+                if form.app != 'terminal'
+                    session.status = 'starting'
+                endif
+                add(terminals, session)
+            endif
+            newAddress = address
+            Message('Started ' .. address .. '  ' .. space.name .. '  ' .. info)
             if form.isolate
                 Trees.Track(form.token, repo, target, address, Message)
             endif
@@ -364,7 +385,7 @@ def Compose(row: dict<any>, follow: bool): void
                 dirs[name] = get(dirs, name, []) + [path]
             endif
         endfor
-        Composer.Open(machines, hosts, dirs, row, follow, Run, ListSpaces, (submit, form) => Closed(row, submit, form))
+        Composer.Open(machines, hosts, dirs, row, follow, Run, Hc(), (submit, form) => Closed(row, submit, form))
     catch
         composing = false
         Message(v:exception .. ' at ' .. v:throwpoint)
@@ -383,6 +404,9 @@ enddef
 def Action(op: string): void
     if op == 'shells'
         shells = !shells
+        if !shells
+            filter(launched, (_, app) => app != 'terminal')
+        endif
         Draw()
         return
     endif
@@ -426,23 +450,14 @@ export def Open(): void
     board = bufnr()
     file Herdr
     setlocal buftype=nofile bufhidden=wipe noswapfile nobuflisted
-    setlocal nonumber norelativenumber nowrap cursorline signcolumn=no foldcolumn=0
+    setlocal nonumber norelativenumber nowrap cursorline signcolumn=no foldcolumn=0 nolist nospell
     setlocal filetype=herdr
-    setline(1, ['  HERDR   Loading machines...', ''])
-    setlocal nomodifiable nomodified
-    cursor(2, 1)
-    syntax match HerdTitle /^  HERDR.*$/
-    syntax match HerdHost /^  + .*$/
-    syntax match HerdReady /\<\%(done\|idle\)\>/
-    syntax match HerdActive /\<working\>/
-    syntax match HerdWarning /\<blocked\>\|^  Error:.*/
-    syntax match HerdKey /^  [ds] .*$/
-    highlight default link HerdTitle Title
-    highlight default link HerdHost Directory
-    highlight default link HerdReady String
-    highlight default link HerdActive Special
-    highlight default link HerdWarning WarningMsg
-    highlight default link HerdKey Comment
+    Dashboard.Setup()
+    Draw()
+    nnoremap <buffer> j <ScriptCmd>Move(1, v:count1)<CR>
+    nnoremap <buffer> k <ScriptCmd>Move(-1, v:count1)<CR>
+    nnoremap <buffer> <Down> <ScriptCmd>Move(1, v:count1)<CR>
+    nnoremap <buffer> <Up> <ScriptCmd>Move(-1, v:count1)<CR>
     nnoremap <buffer> d <ScriptCmd>Dispatch()<CR>
     nnoremap <buffer> p <ScriptCmd>Action('prompt')<CR>
     nnoremap <buffer> a <ScriptCmd>Action('attach')<CR>
@@ -452,6 +467,8 @@ export def Open(): void
     nnoremap <buffer> r <Cmd>HerdrRefresh<CR>
     nnoremap <buffer> q <Cmd>bwipeout<CR>
     autocmd BufWipeout <buffer> ++once Stop()
+    autocmd WinResized,VimResized <buffer> Draw()
+    autocmd ColorScheme <buffer> Dashboard.Colors()
     Run(['machine', 'ls', '--json'], Names)
     var interval = get(g:, 'herdr_refresh_interval', 5000)
     if interval > 0

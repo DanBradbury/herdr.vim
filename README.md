@@ -9,13 +9,16 @@
   <a href="https://github.com/DanBradbury/herdr.vim/blob/main/LICENSE" target="_blank"><img src="https://img.shields.io/github/license/DanBradbury/herdr.vim?style=flat-square" alt="License" /></a>
 </p>
 
-**herdr.vim** is a Vim 9 dashboard for the Herdr App CLI, tested with hc 0.1.23 on Windows.
+**herdr.vim** is a Vim 9 dashboard for the Herdr Core CLI, tested with hc 0.1.23 on Windows.
 Load this directory as a Vim plugin and run `:Herdr`. The dashboard
 opens in a separate tab and polls `hc ls --json` every five seconds.
-Configure machines in Herdr. The dashboard uses the same core as hc.
+Configure machines with `hc machine`. Herdr Desktop is optional.
+
+The dashboard groups sessions by machine. The header shows agent totals and the time of the last refresh. Each machine lists its connection state and session counts, including hidden shells. In narrow splits, the dashboard makes room for the session state and project by hiding the location column.
 
 | Key | Action |
 | --- | --- |
+| j / k or ↓ / ↑ | Select the next or previous machine or session. |
 | d | Open the dispatch popup for the selected machine or terminal. |
 | p | Submit a follow-up to an idle or done agent after checking its current state. |
 | Enter | Read the terminal screen and recent history in a split. Close with q. |
@@ -32,6 +35,8 @@ Closing the last window showing an attachment or quitting Vim detaches it. The H
 ### Dispatch
 
 Press `d` on a machine or terminal. Choose **Codex**, **Claude** or **Terminal** in the Session field. Local sessions default to the current Vim window’s `:pwd`. Remote terminals supply their own directory.
+
+The dashboard shows sessions you launch from Vim even when Herdr Desktop is closed. It selects the new row on refresh if you're still in the dashboard. An agent shows `starting` until Core lists it, then `live` until it reports a status such as `working` or `done`. Newly launched shells stay visible until you hide shells with `s`.
 
 - **Start an agent** by typing a task and pressing **Enter**. Press `p` on an idle or done agent to send a follow-up.
 - **Start a shell** with **Ctrl-L** then **Enter**. Terminal uses the selected machine’s default shell in the chosen directory. It skips the task field and ignores any draft.
@@ -58,13 +63,13 @@ For example, press `d`, **Ctrl-L**, **Ctrl-O**, **Enter** to start a shell and a
 
 You can also click a field, the machine, space or session arrows, or the submit button. Check the target and directory before submitting. The popup is the final review step.
 
-### Choosing a desktop space
+### Choosing a space
 
-With Herdr Desktop open, press **Ctrl-G** and use **← / →** to choose a space on the selected machine. Press **Ctrl-G** again to return to your task or the shell’s start button. Dispatch opens a new tab there without switching the desktop view. The Directory field still controls where the session starts.
+Press **Ctrl-G** and use **← / →** to choose a space on the selected machine. Press **Ctrl-G** again to return to your task or the shell’s start button. The Directory field controls where the session starts.
 
-The composer starts with the selected terminal’s space. If the terminal has no space, it uses the active space on that machine or **New space** if none is active. You can also choose **New space** yourself or select **Background only** to start a terminal outside the desktop.
+The composer selects the current terminal’s space when it has one. Otherwise it defaults to **New space**, since the active Desktop view is local to that window. Choose **Background only** for a session outside any space.
 
-The composer reads spaces from `herdr-app ls` when it opens. If the desktop is unavailable, only background dispatch is available. Set `g:herdr_app_executable` to the path of `herdr-app` if Vim cannot find it, or to `''` to disable desktop integration.
+Vim reads each connected machine’s saved layout and live terminal labels through `hc connect`. It starts a session with `hc run --keep --label herdr.space=<id>` for an existing or new space. Desktop picks up the live terminal as a new tab when it connects. Until then, Vim can find the space by its label. If a machine’s layout is unavailable, Vim still offers background dispatch there.
 
 ### Working in parallel
 
@@ -99,7 +104,7 @@ g:herdr_project_roots = {
 
 ### Glyphs
 
-The popup uses box-drawing characters found in common fonts. Set `g:herdr_glyphs` to change them: `'unicode'` (default), `'nerd'` for rounded corners and Nerd Font chevrons, or `'ascii'` for terminals and fonts with no Unicode support. Vim falls back to ASCII when `&encoding` is not UTF-8. `'nerd'` needs a [Nerd Font](https://www.nerdfonts.com) in your terminal or `guifont`.
+The dashboard and dispatch popup use box-drawing characters found in common fonts. Set `g:herdr_glyphs` to change them: `'unicode'` (default), `'nerd'` for rounded corners and Nerd Font chevrons, or `'ascii'` for terminals and fonts with no Unicode support. Vim falls back to ASCII when `&encoding` is not UTF-8. `'nerd'` needs a [Nerd Font](https://www.nerdfonts.com) in your terminal or `guifont`.
 
 Paste defaults to the clipboard when available and the unnamed register otherwise. Set `g:herdr_paste_register` to use another Vim register.
 
