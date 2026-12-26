@@ -177,7 +177,7 @@ def TogglePreview(): void
         Message('Enlarge this window to preview a session.')
     else
         # Restore the full width once the event that closed the preview is over.
-        Preview.Open(Run, () => timer_start(0, (_) => Draw()))
+        Preview.Open(Run, Hc, () => timer_start(0, (_) => Draw()))
         Draw()
     endif
 enddef
@@ -570,7 +570,7 @@ export def Open(): void
     autocmd BufLeave <buffer> Preview.Close()
     autocmd BufWipeout <buffer> ++once Stop()
     autocmd WinResized,VimResized <buffer> Draw()
-    autocmd ColorScheme <buffer> Dashboard.Colors()
+    autocmd ColorScheme <buffer> Dashboard.Colors() | Preview.Colors()
     Run(['machine', 'ls', '--json'], Names)
     var interval = get(g:, 'herdr_refresh_interval', 5000)
     if interval > 0
