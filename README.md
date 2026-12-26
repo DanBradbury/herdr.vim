@@ -22,7 +22,7 @@ The dashboard groups sessions by machine. The header shows agent totals and the 
 | d | Open the dispatch popup for the selected machine or terminal. |
 | p | Submit a follow-up to an idle or done agent after checking its current state. |
 | Enter | Read the terminal screen and recent history in a split. Close with q. |
-| a | Attach interactively in a Vim terminal. Detach with Ctrl-backslash. |
+| a | Attach interactively in a Vim terminal. Detach with Ctrl-]. |
 | i | Request an interrupt after confirmation. |
 | s | Show or hide ordinary shells. |
 | r | Refresh immediately. |
@@ -30,7 +30,17 @@ The dashboard groups sessions by machine. The header shows agent totals and the 
 
 `:HerdrRefresh` refreshes an open dashboard. `:HerdrDispatch` opens the composer directly and loads the dashboard first if needed.
 
-Closing the last window showing an attachment or quitting Vim detaches it. The Herdr session keeps running in the background. From Terminal mode, press **Ctrl-W** then type `:q` to close the split or `:qa` to quit Vim. To reconnect, open `:Herdr`, select the session and press **a**.
+### Detaching and reattaching
+
+Press **Ctrl-]** directly in Terminal mode to close the attachment and leave the Herdr session running in the background. To reconnect, select the session in `:Herdr` and press **a**. Press **s** if shells are hidden.
+
+The shortcut applies only to Herdr attachments. To use your leader key followed by `hd` instead, add this to your vimrc before attaching.
+
+```vim
+let g:herdr_detach_key = '<Leader>hd'
+```
+
+In a Vim9 vimrc, omit `let`. Set `g:herdr_detach_key` to `''` to disable the shortcut. Closing the last window showing an attachment or quitting Vim also detaches it.
 
 ### Dispatch
 
@@ -40,7 +50,7 @@ The dashboard shows sessions you launch from Vim even when Herdr Desktop is clos
 
 - **Start an agent** by typing a task and pressing **Enter**. Press `p` on an idle or done agent to send a follow-up.
 - **Start a shell** with **Ctrl-L** then **Enter**. Terminal uses the selected machine’s default shell in the chosen directory. It skips the task field and ignores any draft.
-- **Attach on launch** by pressing **Ctrl-O** or clicking **Open in Vim** before submitting. This opens the new agent or shell in a Vim terminal split. Press **Ctrl-\\** to detach and leave the session running. Attach starts off for each dispatch.
+- **Attach on launch** by pressing **Ctrl-O** or clicking **Open in Vim** before submitting. This opens the new agent or shell in a Vim terminal split. Press **Ctrl-]** to detach and leave the session running. Attach starts off for each dispatch.
 
 For example, press `d`, **Ctrl-L**, **Ctrl-O**, **Enter** to start a shell and attach immediately. To reattach later, press `s` if shells are hidden, select the shell and press `a`.
 

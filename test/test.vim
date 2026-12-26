@@ -192,6 +192,12 @@ endfunction
 function! Attachments()
     return filter(map(readfile($HERDR_LOG), 'json_decode(v:val)'), 'v:val[0] == "attach"')
 endfunction
+function! WaitForAttachments(count)
+    let start = reltime()
+    while len(Attachments()) < a:count && reltimefloat(reltime(start)) < 10
+        sleep 75m
+    endwhile
+endfunction
 let $MOCK_DELAY = 'yes'
 HerdrDispatch
 call feedkeys("draft\<C-S>", 'xt')
@@ -375,10 +381,37 @@ call WaitForJobs()
 call assert_equal(0, search('t4 .*claude', 'nw'))
 call assert_match('Agents 1', getline(1))
 
-" Keep the client until its last window closes.
+" Detach directly in Terminal-Job mode, then reattach to the same session.
 let $MOCK_HOLD_ATTACH = 'yes'
 call search('codex', 'c')
+let previous = len(Attachments())
 normal a
+call WaitForAttachments(previous + 1)
+let client = term_getjob(bufnr())
+call assert_equal('run', job_status(client))
+call assert_equal(1, len(filter(maplist(), 'v:val.mode == "t" && v:val.buffer && v:val.lhs == "<C-]>"')))
+call feedkeys("\<C-]>", 'xt')
+call WaitForJobs()
+call assert_equal('dead', job_status(client))
+call assert_equal('herdr', &filetype)
+call assert_match('t1 .*codex', getline('.'))
+
+let g:mapleader = ','
+let g:herdr_detach_key = '<Leader>hd'
+normal a
+call WaitForAttachments(previous + 2)
+call assert_equal([['attach', 'mac/t1'], ['attach', 'mac/t1']], Attachments()[previous:])
+call assert_equal(1, maparg(',hd', 't', 0, 1).buffer)
+call feedkeys(",hd", 'xt')
+call WaitForJobs()
+call assert_equal('herdr', &filetype)
+unlet g:herdr_detach_key g:mapleader
+
+" With the shortcut disabled, keep the client until its last window closes.
+let g:herdr_detach_key = ''
+normal a
+call assert_equal([], filter(maplist(), 'v:val.mode == "t" && v:val.buffer'))
+unlet g:herdr_detach_key
 let client = term_getjob(bufnr())
 call assert_equal('run', job_status(client))
 split
@@ -400,10 +433,7 @@ while SpaceLine() =~ 'Loading' && reltimefloat(reltime(start)) < 10
     sleep 75m
 endwhile
 call feedkeys("\<C-L>\<C-O>\<CR>", 'xt')
-let start = reltime()
-while len(Attachments()) < previous + 2 && reltimefloat(reltime(start)) < 10
-    sleep 75m
-endwhile
+call WaitForAttachments(previous + 2)
 call assert_equal(2, len(term_list()))
 for buf in term_list()
     call assert_equal('run', job_status(term_getjob(buf)))

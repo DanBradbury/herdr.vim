@@ -272,6 +272,10 @@ def Attach(address: string): void
         # A single :quit or :close checks 'bufhidden' before consulting term_kill.
         setlocal bufhidden=hide
         autocmd BufHidden <buffer> ++once job_stop(term_getjob(str2nr(expand('<abuf>'))))
+        var key: string = get(g:, 'herdr_detach_key', '<C-]>')
+        if !empty(key)
+            execute 'tnoremap <buffer> ' .. key .. ' <ScriptCmd>job_stop(term_getjob(bufnr()))<CR>'
+        endif
     catch
         Message('Error: could not attach to ' .. address .. '  ' .. v:exception)
     endtry
